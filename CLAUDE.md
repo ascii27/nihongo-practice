@@ -111,13 +111,12 @@ how CI, e2e, and offline dev run. Generated Japanese goes through the kuromoji t
 `furigana.ts` to get `<ruby>` markup, and is sanitized in `shared/src/sanitize.ts` before it
 reaches the database.
 
-**Hermes.** `server/src/services/hermes.ts` fire-and-forgets study-progress events to a
-hermes-jester inbox for the Eva agent. It is a hard no-op unless both `HERMES_BASE_URL` and
-`HERMES_WRITE_KEY` are set, and never throws into its caller. The channel is one-way:
-Hermes is a read-only inbox, so anything writing back into this app must go through this
-app's own passcode API. Changing the event shape means updating `scripts/hermes-type.mjs`
-too — see `docs/hermes-type.md` (that script needs an **admin**-scoped key, not the runtime
-write key).
+**Eva feed.** The app pushes nothing out. Hermes (the Eva agent) polls
+`GET /api/eva/changes` every 15 minutes; `services/eva-feed.ts` builds it from scheduled
+`reviews` rows (`review_logged`) and `eva_events` rows (`milestone`, written inside the
+review's transaction). Changing an event's `data` shape is a contract change with hermes'
+`eva-intake` skill — update `docs/eva-feed.md`, which documents the kinds and fields. The
+feed is read-only: anything writing back into this app goes through its passcode API.
 
 **Migrations** are raw `.sql` in `db/migrations/`, named `<epoch-ms>_<slug>.sql`, applied by
 `node-pg-migrate` via `server/src/db/migrate.ts`. New migration = new file with a larger

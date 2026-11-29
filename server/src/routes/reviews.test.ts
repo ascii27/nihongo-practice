@@ -1,14 +1,9 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
 import request from "supertest";
 import { makeTestApp } from "../test-helpers/app.js";
 import { resetDb } from "../db/reset.js";
 import { pool } from "../db/pool.js";
 
-vi.mock("../services/hermes.js", () => ({
-  emitReviewLogged: vi.fn(() => Promise.resolve()),
-  emitMilestone: vi.fn(() => Promise.resolve()),
-}));
-import { emitReviewLogged, emitMilestone } from "../services/hermes.js";
 import { reviewsRouter } from "./reviews.js";
 
 const PASSCODE = "test-passcode";
@@ -30,27 +25,26 @@ async function insertItem(): Promise<string> {
 beforeEach(() => resetDb());
 
 describe("POST /api/reviews", () => {
-  it("emits a review_logged event on fresh insert but not on idempotent duplicate", async () => {
-    vi.mocked(emitReviewLogged).mockClear();
+  it("logs one feed-ready review row on fresh insert, none on idempotent duplicate", async () => {
     const itemId = await insertItem();
     const reviewedAt = new Date().toISOString();
 
     await request(app).post("/api/reviews").set("X-Passcode", PASSCODE)
-      .send({ item_id: itemId, result: "got_it", reviewed_at: reviewedAt });
-    await new Promise((r) => setTimeout(r, 25)); // let the fire-and-forget emit settle
-    expect(emitReviewLogged).toHaveBeenCalledTimes(1);
-    const arg = vi.mocked(emitReviewLogged).mock.calls[0]![0];
-    expect(arg.item_id).toBe(itemId);
-    expect(arg.skill).toBe("vocab");
-    expect(arg.result).toBe("got_it");
-    expect(arg.box_before).toBe(0);
-    expect(arg.box_after).toBe(1);
-
-    // Re-submitting the same (item_id, reviewed_at) is idempotent — no new event.
+      .send({ item_id: itemId, result: "got_it", reviewed_at: reviewedAt }).expect(200);
+    // Re-submitting the same (item_id, reviewed_at) is idempotent — no new row.
     await request(app).post("/api/reviews").set("X-Passcode", PASSCODE)
-      .send({ item_id: itemId, result: "got_it", reviewed_at: reviewedAt });
-    await new Promise((r) => setTimeout(r, 25));
-    expect(emitReviewLogged).toHaveBeenCalledTimes(1);
+      .send({ item_id: itemId, result: "got_it", reviewed_at: reviewedAt }).expect(200);
+
+    const rv = await pool.query(
+      `SELECT result, box_before, box_after, free_practice, total_reviews, total_missed, suspended, eva_seq
+         FROM reviews WHERE item_id = $1`, [itemId],
+    );
+    expect(rv.rowCount).toBe(1);
+    expect(rv.rows[0]).toMatchObject({
+      result: "got_it", box_before: 0, box_after: 1, free_practice: false,
+      total_reviews: 1, total_missed: 0, suspended: false,
+    });
+    expect(rv.rows[0].eva_seq).not.toBeNull();
   });
 
   it("creates state on first review and returns it", async () => {
@@ -211,8 +205,6 @@ describe("POST /api/reviews", () => {
 describe("drill mode", () => {
   const post = (body: object) => request(app).post("/api/reviews").set("X-Passcode", PASSCODE).send(body);
 
-  beforeEach(() => { vi.mocked(emitReviewLogged).mockClear(); });
-
   it("logs the review without touching review_state", async () => {
     const id = await insertItem();
     const due = new Date(Date.now() + 7 * 86_400_000);
@@ -227,8 +219,6 @@ describe("drill mode", () => {
     expect(rs.rows[0].next_review_at.getTime()).toBe(due.getTime());
     const rv = await pool.query(`SELECT box_before, box_after, free_practice FROM reviews WHERE item_id = $1`, [id]);
     expect(rv.rows[0]).toEqual({ box_before: 3, box_after: 3, free_practice: true });
-    await new Promise((r) => setTimeout(r, 25));
-    expect(emitReviewLogged).not.toHaveBeenCalled();
   });
 
   it("a drilled brand-new card stays new", async () => {
@@ -254,8 +244,7 @@ describe("drill mode", () => {
   // review it is also the moment a streak milestone is reached. Skipping
   // detection there would drop the milestone silently — later scheduled
   // reviews are no longer "first of today".
-  it("a drill that is the day's first review still reports a streak milestone", async () => {
-    vi.mocked(emitMilestone).mockClear();
+  it("a drill that is the day's first review still records a streak milestone", async () => {
     const id = await insertItem();
     for (let d = 1; d <= 6; d++) {
       await pool.query(
@@ -265,10 +254,10 @@ describe("drill mode", () => {
     }
     await post({ item_id: id, result: "got_it", reviewed_at: new Date().toISOString(), mode: "drill", tz: "UTC" })
       .expect(200);
-    await new Promise((r) => setTimeout(r, 50));
-    expect(emitMilestone).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(emitMilestone).mock.calls[0]![0]).toMatchObject({ milestone_type: "streak", streak_days: 7 });
-    expect(emitReviewLogged).not.toHaveBeenCalled();
+    const ev = await pool.query(`SELECT kind, data FROM eva_events`);
+    expect(ev.rowCount).toBe(1);
+    expect(ev.rows[0].kind).toBe("milestone");
+    expect(ev.rows[0].data).toMatchObject({ milestone_type: "streak", streak_days: 7, item_id: id });
   });
 
   it("an explicit scheduled mode schedules normally", async () => {

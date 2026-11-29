@@ -2,21 +2,9 @@ import { Router } from "express";
 import { z } from "zod";
 import { pool } from "../db/pool.js";
 import { nextState, type ReviewStateRow } from "../services/leitner.js";
-import { itemDisplay } from "../services/item-display.js";
 import { recordStreakMilestone } from "../services/eva-feed.js";
-import { emitReviewLogged, emitMilestone } from "../services/hermes.js";
-import type { Skill } from "@nihongo/shared";
 
 export const reviewsRouter = Router();
-
-// Fire-and-forget: forward a streak milestone (already logged to eva_events
-// inside the review's transaction) to Jester after COMMIT. Runs for drills
-// too — a drill is practice and extends the streak, and when it is the day's
-// first review it is the only moment the milestone can be detected.
-function reportStreakMilestone(milestone: Awaited<ReturnType<typeof recordStreakMilestone>>): void {
-  if (!milestone) return;
-  void emitMilestone(milestone.data, milestone.occurred_at).catch(() => {});
-}
 
 // `reviewed_at` is the (item_id, reviewed_at) idempotency key. The client uses
 // `new Date().toISOString()` which is millisecond-precision; two reviews of
@@ -30,7 +18,7 @@ const Body = z.object({
   tz: z.string().optional(), // IANA timezone, for streak-milestone events
   // `drill` = practice outside the schedule (drill-all-anyway on a focus):
   // logged with free_practice = true, so it stays out of the daily target, but
-  // it never moves review_state and emits nothing to Hermes. Absent = scheduled.
+  // it never moves review_state and the Eva feed leaves it out. Absent = scheduled.
   mode: z.enum(["scheduled", "drill"]).optional(),
 });
 
@@ -46,9 +34,9 @@ reviewsRouter.post("/", async (req, res) => {
   try {
     await client.query("BEGIN");
 
-    // Verify item exists (and load fields used to name the card in Hermes events)
-    const itemRes = await client.query<{ id: string; skill: string; prompt: unknown; answer: unknown }>(
-      `SELECT id, skill, prompt, answer FROM items WHERE id = $1`, [item_id],
+    // Verify item exists
+    const itemRes = await client.query(
+      `SELECT 1 FROM items WHERE id = $1`, [item_id],
     );
     if (itemRes.rowCount === 0) {
       await client.query("ROLLBACK");
@@ -69,12 +57,12 @@ reviewsRouter.post("/", async (req, res) => {
          ON CONFLICT (item_id, reviewed_at) DO NOTHING`,
         [item_id, reviewed_at, result, box, session_id ?? null, answer_given ?? null],
       );
-      // A streak milestone only from a fresh row, not a retried submit.
-      const milestone = (ins.rowCount ?? 0) > 0 ? await recordStreakMilestone(client, tz, item_id) : null;
+      // A drill is practice and extends the streak; when it is the day's first
+      // review it is the only moment a streak milestone can be detected. Only
+      // from a fresh row, not a retried submit.
+      if ((ins.rowCount ?? 0) > 0) await recordStreakMilestone(client, tz, item_id);
       await client.query("COMMIT");
       res.json({ mode: "drill", box });
-      // No review_logged event: a drill makes no SRS progress.
-      reportStreakMilestone(milestone);
       return;
     }
 
@@ -142,7 +130,7 @@ reviewsRouter.post("/", async (req, res) => {
        next.total_reviews, next.total_missed, suspended],
     );
 
-    const milestone = await recordStreakMilestone(client, tz, item_id);
+    await recordStreakMilestone(client, tz, item_id);
 
     await client.query("COMMIT");
     res.json({
@@ -151,23 +139,6 @@ reviewsRouter.post("/", async (req, res) => {
       total_reviews: next.total_reviews,
       total_missed: next.total_missed,
     });
-
-    // Fire-and-forget progress events to Hermes (opt-in; no-op when
-    // unconfigured). Guarded so it can never disturb the already-sent response.
-    try {
-      const item = itemRes.rows[0]!;
-      const display = itemDisplay(item.skill as Skill, item.prompt, item.answer);
-      void emitReviewLogged({
-        item_id, skill: item.skill, result, reviewed_at,
-        box_before: prev?.box ?? 0, box_after: next.box,
-        total_reviews: next.total_reviews, total_missed: next.total_missed,
-        suspended, session_id: session_id ?? null,
-        front: display.front, meaning: display.meaning,
-      }).catch(() => {});
-      reportStreakMilestone(milestone);
-    } catch (emitErr) {
-      console.error("hermes: emit setup failed", emitErr);
-    }
   } catch (err) {
     await client.query("ROLLBACK");
     throw err;

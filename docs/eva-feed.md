@@ -1,9 +1,9 @@
 # The Eva changes feed
 
 `GET /api/eva/changes` is what hermes polls (every 15 min) to learn what's new
-in nihongo-practice. It replaces the push to hermes-jester (`services/hermes.ts`),
-which runs alongside it until the hermes poller has proven itself (ASC-79
-removes it). Design: eva repo, `docs/superpowers/specs/2026-11-29-app-data-to-hermes-design.md`.
+in nihongo-practice. It is the app's only channel to Eva: the old push to
+hermes-jester was removed in ASC-79. hermes' `eva-intake` skill consumes it, so a
+change to a kind or its `data` is a contract change on both sides. Design: eva repo, `docs/superpowers/specs/2026-11-29-app-data-to-hermes-design.md`.
 
 ## Request
 
@@ -50,15 +50,49 @@ lets the limiter see the real client IP.
 
 ## Kinds
 
-- **`review_logged`** — one per scheduled grade, from `reviews` joined to `items`.
-  `data` is the Jester shape: `item_id, skill, result, reviewed_at, box_before,
-  box_after, total_reviews, total_missed, suspended, session_id, front, meaning`.
-  Totals are snapshotted on the review row at grade time (history before the
-  feed was backfilled from the log, so it can be approximate). Drills
-  (`free_practice = true`) are left out, as they were with Jester.
-- **`milestone`** — 7/14/30-day streaks, from `eva_events`, written in the
-  review's transaction (`services/eva-feed.ts → recordStreakMilestone`).
-  `data`: `milestone_type: "streak", streak_days, session_date, item_id`.
+Delivery is at-least-once from hermes' side; dedupe on `seq`, or on each kind's
+natural key below.
+
+### `review_logged`
+
+One per **scheduled** grade, from `reviews` joined to `items`. An idempotent
+re-submit of the same grade adds no row. Drills (`free_practice = true`) are
+left out: they make no SRS progress. Natural key: `item_id` + `reviewed_at`.
+
+| Field | Meaning |
+|---|---|
+| `item_id` | the card (UUID) |
+| `skill` | vocab, grammar, particle, conjugation, reading, listening, explain or kanji |
+| `result` | `"got_it"` or `"missed"` |
+| `reviewed_at` | ISO timestamp of the grade (client-supplied) |
+| `front` / `meaning` | the card's label (word, pattern, verb) and English gloss, so it can be named |
+| `box_before` / `box_after` | Leitner box before and after the grade |
+| `total_reviews` / `total_missed` | lifetime counts for the card after this grade |
+| `suspended` | true once the card has ≥ 8 lifetime misses (dropped from rotation) |
+| `session_id` | the study session, or null |
+
+Boxes map to the next-review interval: 1 → 1 day, 2 → 3, 3 → 7, 4 → 14,
+5 → 30 (max). A brand-new card has `box_before = 0`. `got_it` moves up one box
+(capped at 5); `missed` resets to 1. So `4 → 1` is a lapse on a mature card,
+`3 → 4` a promotion, and `0 → 1` a first exposure.
+
+Totals are snapshotted on the review row at grade time. History from before
+the feed existed was backfilled from the log, so those totals can be
+approximate.
+
+### `milestone`
+
+A 7, 14 or 30-day study streak, logged to `eva_events` inside the transaction
+of the review that reached it (`services/eva-feed.ts → recordStreakMilestone`),
+at most once per threshold per day. Drills count toward the streak. Natural
+key: `streak_days` + `session_date`.
+
+| Field | Meaning |
+|---|---|
+| `milestone_type` | `"streak"` |
+| `streak_days` | 7, 14 or 30 consecutive days with at least one review |
+| `session_date` | the learner's local date (YYYY-MM-DD) the streak was reached |
+| `item_id` | the card whose review reached it |
 
 ## Ordering
 
