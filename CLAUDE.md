@@ -78,7 +78,9 @@ in `shared`, not in a route handler — that is what keeps client and server fro
 **Server layering.** `routes/*` parse with the shared Zod schema, then delegate; all real
 logic lives in `services/*`, which is where the tests aim. Routes are mounted in
 `server/src/index.ts` under `/api`, behind `passcodeMiddleware` — a single `X-Passcode`
-header is the entire auth model. `/healthz` and `/audio` sit outside it. In
+header is the entire auth model. `/healthz` and `/audio` sit outside it, and so
+does `/api/eva/*`: the read-only feed hermes polls, behind its own Bearer
+`EVA_API_KEY` (503 when unset) — see `docs/eva-feed.md`. In
 `NODE_ENV=production` the same Express process also serves `client/dist` and falls through
 to `index.html` for non-`/api` paths, so prod is one origin and one port.
 

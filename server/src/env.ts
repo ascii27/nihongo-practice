@@ -11,6 +11,9 @@ const Env = z.object({
   // When either is unset the sender is a no-op. See services/hermes.ts.
   HERMES_BASE_URL: z.string().url().optional(),
   HERMES_WRITE_KEY: z.string().optional(),
+  // Bearer key for the read-only Eva feed (GET /api/eva/changes), held by
+  // hermes. Unset (or blank) ⇒ the /api/eva routes answer 503.
+  EVA_API_KEY: z.preprocess((v) => (v === "" ? undefined : v), z.string().min(16).optional()),
 });
 
 export const env = Env.parse(process.env);

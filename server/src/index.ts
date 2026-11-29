@@ -3,6 +3,8 @@ import { fileURLToPath } from "node:url";
 import express from "express";
 import { env } from "./env.js";
 import { passcodeMiddleware } from "./middleware/passcode.js";
+import { evaKeyMiddleware } from "./middleware/eva-key.js";
+import { evaRouter } from "./routes/eva.js";
 import { authRouter } from "./routes/auth.js";
 import { queueRouter } from "./routes/queue.js";
 import { sessionsRouter } from "./routes/sessions.js";
@@ -28,6 +30,9 @@ export function createApp() {
   app.use(express.json());
   app.get("/healthz", (_req, res) => res.json({ ok: true }));
   app.use("/audio", express.static(env.AUDIO_DIR));
+  // The Eva feed takes its own Bearer key and never the passcode, so it is
+  // mounted before the passcode gate (which would otherwise demand X-Passcode).
+  app.use("/api/eva", evaKeyMiddleware(env.EVA_API_KEY), evaRouter);
   app.use("/api", passcodeMiddleware(env.PASSCODE));
   app.use("/api/auth", authRouter);
   app.use("/api/queue", queueRouter);

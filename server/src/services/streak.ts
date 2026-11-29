@@ -1,9 +1,12 @@
 import { pool } from "../db/pool.js";
 
+// Anything with pg's query(): the pool, or a client inside a transaction.
+type Queryable = Pick<typeof pool, "query">;
+
 // Returns the count of consecutive day-buckets ending "today" in the caller's
 // timezone where at least one review was logged.
-export async function computeStreak(tz: string): Promise<number> {
-  const r = await pool.query<{ d: string }>(
+export async function computeStreak(tz: string, db: Queryable = pool): Promise<number> {
+  const r = await db.query<{ d: string }>(
     `SELECT DISTINCT to_char(date_trunc('day', reviewed_at AT TIME ZONE $1), 'YYYY-MM-DD') AS d
        FROM reviews
        ORDER BY d DESC`,
@@ -34,20 +37,21 @@ export function isStreakThreshold(n: number): n is StreakThreshold {
   return (STREAK_THRESHOLDS as readonly number[]).includes(n);
 }
 
-// After a fresh review commits: if it is the FIRST review of "today" in the
+// After a fresh review is inserted (pass the transaction's client so the new
+// row is visible): if it is the FIRST review of "today" in the
 // caller's timezone AND the current streak has just reached a milestone
 // threshold (7/14/30), return that threshold; otherwise null. The
 // first-of-today gate prevents re-emitting the milestone on later same-day
 // reviews (natural key = streak_days + session_date).
-export async function detectStreakMilestone(tz: string): Promise<StreakThreshold | null> {
+export async function detectStreakMilestone(tz: string, db: Queryable = pool): Promise<StreakThreshold | null> {
   const todayStr = ymdInTz(new Date(), tz);
-  const r = await pool.query<{ c: string }>(
+  const r = await db.query<{ c: string }>(
     `SELECT count(*)::text AS c FROM reviews
       WHERE to_char(date_trunc('day', reviewed_at AT TIME ZONE $1), 'YYYY-MM-DD') = $2`,
     [tz, todayStr],
   );
   if (Number(r.rows[0]?.c ?? 0) !== 1) return null; // not the first review of today
-  const streak = await computeStreak(tz);
+  const streak = await computeStreak(tz, db);
   return isStreakThreshold(streak) ? streak : null;
 }
 
