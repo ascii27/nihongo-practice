@@ -32,7 +32,7 @@ export function createApp() {
   app.use("/audio", express.static(env.AUDIO_DIR));
   // The Eva feed takes its own Bearer key and never the passcode, so it is
   // mounted before the passcode gate (which would otherwise demand X-Passcode).
-  app.use("/api/eva", evaKeyMiddleware(env.EVA_API_KEY), evaRouter);
+  app.use("/api/eva", evaKeyMiddleware(env.NIHONGO_EVA_API_KEY), evaRouter);
   app.use("/api", passcodeMiddleware(env.PASSCODE));
   app.use("/api/auth", authRouter);
   app.use("/api/queue", queueRouter);

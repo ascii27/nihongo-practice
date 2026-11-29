@@ -9,7 +9,7 @@ removes it). Design: eva repo, `docs/superpowers/specs/2026-11-29-app-data-to-he
 
 ```
 GET /api/eva/changes?after=<seq>&limit=<1..200, default 200>
-Authorization: Bearer <EVA_API_KEY>
+Authorization: Bearer <NIHONGO_EVA_API_KEY>
 ```
 
 ```json
@@ -20,12 +20,19 @@ Authorization: Bearer <EVA_API_KEY>
 
 Schemas: `EvaChangesQuery` / `EvaChangesResponse` in `shared/src/types.ts`.
 
-## The key
+## The key, and hermes' side
 
-- `EVA_API_KEY` (≥ 16 chars) in the server env. The same value lives in hermes'
-  `~/.hermes/.env`. Generate with `openssl rand -hex 32`.
-- Accepted **only** on `/api/eva/*`; the passcode does not open these routes and
-  the key opens nothing else (`middleware/eva-key.ts`, mounted before the passcode gate).
+Both vars are namespaced `NIHONGO_` so they sit unambiguously beside the other
+apps' feed settings in hermes' `~/.hermes/.env`:
+
+| Var | Where | Value |
+|---|---|---|
+| `NIHONGO_EVA_API_KEY` | app `.env` **and** `~/.hermes/.env` | the same long random secret (`openssl rand -hex 32`, ≥ 16 chars) |
+| `NIHONGO_EVA_URL` | `~/.hermes/.env` only | `https://spruce-cedar.exe.xyz` — the poller calls `$NIHONGO_EVA_URL/api/eva/changes` |
+
+- The key is accepted **only** on `/api/eva/*`; the passcode does not open these
+  routes and the key opens nothing else (`middleware/eva-key.ts`, mounted before
+  the passcode gate).
 - Unset → 503. Wrong or missing key → 401. Compared with `timingSafeEqual`.
 
 ## Kinds

@@ -114,7 +114,7 @@ export const DrillReviewResponse = z.object({
 });
 export type DrillReviewResponse = z.infer<typeof DrillReviewResponse>;
 
-// ----- API: eva feed (GET /api/eva/changes, Bearer EVA_API_KEY) -----
+// ----- API: eva feed (GET /api/eva/changes, Bearer NIHONGO_EVA_API_KEY) -----
 // hermes polls this every 15 min. `seq` is one cursor space across both kinds;
 // `next` equals `after` when nothing is new; `more: true` = call again now.
 

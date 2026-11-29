@@ -63,7 +63,7 @@ function changes(query: string, key: string | null = KEY) {
 beforeEach(() => resetDb());
 
 describe("GET /api/eva/changes — the key", () => {
-  it("503s when EVA_API_KEY is unset, even with a key and the passcode", async () => {
+  it("503s when NIHONGO_EVA_API_KEY is unset, even with a key and the passcode", async () => {
     const closed = makeApp(undefined);
     const res = await request(closed).get("/api/eva/changes")
       .set("Authorization", `Bearer ${KEY}`).set("X-Passcode", PASSCODE);
