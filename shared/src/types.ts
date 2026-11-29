@@ -114,6 +114,53 @@ export const DrillReviewResponse = z.object({
 });
 export type DrillReviewResponse = z.infer<typeof DrillReviewResponse>;
 
+// ----- API: eva feed (GET /api/eva/changes, Bearer NIHONGO_EVA_API_KEY) -----
+// hermes polls this every 15 min. `seq` is one cursor space across both kinds;
+// `next` equals `after` when nothing is new; `more: true` = call again now.
+
+export const EvaChangesQuery = z.object({
+  after: z.coerce.number().int().nonnegative().default(0),
+  limit: z.coerce.number().int().min(1).max(200).default(200),
+});
+export type EvaChangesQuery = z.infer<typeof EvaChangesQuery>;
+
+export const EvaReviewLoggedData = z.object({
+  item_id: z.string().uuid(),
+  skill: z.string(),
+  result: ReviewResult,
+  reviewed_at: z.string(),
+  box_before: z.number().int(),
+  box_after: z.number().int(),
+  total_reviews: z.number().int().nullable(),
+  total_missed: z.number().int().nullable(),
+  suspended: z.boolean().nullable(),
+  session_id: z.string().uuid().nullable(),
+  front: z.string(),
+  meaning: z.string(),
+});
+export type EvaReviewLoggedData = z.infer<typeof EvaReviewLoggedData>;
+
+export const EvaMilestoneData = z.object({
+  milestone_type: z.literal("streak"),
+  streak_days: z.number().int(),
+  session_date: z.string(),   // YYYY-MM-DD in the learner's zone
+  item_id: z.string().uuid(),
+});
+export type EvaMilestoneData = z.infer<typeof EvaMilestoneData>;
+
+export const EvaChange = z.discriminatedUnion("kind", [
+  z.object({ seq: z.number().int(), kind: z.literal("review_logged"), occurred_at: z.string(), data: EvaReviewLoggedData }),
+  z.object({ seq: z.number().int(), kind: z.literal("milestone"), occurred_at: z.string(), data: EvaMilestoneData }),
+]);
+export type EvaChange = z.infer<typeof EvaChange>;
+
+export const EvaChangesResponse = z.object({
+  items: z.array(EvaChange),
+  next: z.number().int().nonnegative(),
+  more: z.boolean(),
+});
+export type EvaChangesResponse = z.infer<typeof EvaChangesResponse>;
+
 // ----- API: stats/streak -----
 
 export const StreakResponse = z.object({

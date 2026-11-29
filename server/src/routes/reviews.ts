@@ -3,26 +3,19 @@ import { z } from "zod";
 import { pool } from "../db/pool.js";
 import { nextState, type ReviewStateRow } from "../services/leitner.js";
 import { itemDisplay } from "../services/item-display.js";
-import { detectStreakMilestone, ymdInTz } from "../services/streak.js";
+import { recordStreakMilestone } from "../services/eva-feed.js";
 import { emitReviewLogged, emitMilestone } from "../services/hermes.js";
 import type { Skill } from "@nihongo/shared";
 
 export const reviewsRouter = Router();
 
-// Fire-and-forget: report a streak milestone if this review was the first of
-// the caller's day and the streak just reached a threshold. Runs for drills
+// Fire-and-forget: forward a streak milestone (already logged to eva_events
+// inside the review's transaction) to Jester after COMMIT. Runs for drills
 // too — a drill is practice and extends the streak, and when it is the day's
 // first review it is the only moment the milestone can be detected.
-function reportStreakMilestone(tz: string | undefined, item_id: string): void {
-  if (!tz) return;
-  void detectStreakMilestone(tz).then((threshold) => {
-    if (threshold) {
-      return emitMilestone(
-        { milestone_type: "streak", streak_days: threshold, session_date: ymdInTz(new Date(), tz), item_id },
-        new Date().toISOString(),
-      );
-    }
-  }).catch(() => {});
+function reportStreakMilestone(milestone: Awaited<ReturnType<typeof recordStreakMilestone>>): void {
+  if (!milestone) return;
+  void emitMilestone(milestone.data, milestone.occurred_at).catch(() => {});
 }
 
 // `reviewed_at` is the (item_id, reviewed_at) idempotency key. The client uses
@@ -76,11 +69,12 @@ reviewsRouter.post("/", async (req, res) => {
          ON CONFLICT (item_id, reviewed_at) DO NOTHING`,
         [item_id, reviewed_at, result, box, session_id ?? null, answer_given ?? null],
       );
+      // A streak milestone only from a fresh row, not a retried submit.
+      const milestone = (ins.rowCount ?? 0) > 0 ? await recordStreakMilestone(client, tz, item_id) : null;
       await client.query("COMMIT");
       res.json({ mode: "drill", box });
-      // No review_logged event: a drill makes no SRS progress. A streak
-      // milestone still can, but only from a fresh row, not a retried submit.
-      if ((ins.rowCount ?? 0) > 0) reportStreakMilestone(tz, item_id);
+      // No review_logged event: a drill makes no SRS progress.
+      reportStreakMilestone(milestone);
       return;
     }
 
@@ -138,12 +132,17 @@ reviewsRouter.post("/", async (req, res) => {
       [item_id, next.box, next.next_review_at, next.last_reviewed_at, next.total_reviews, next.total_missed, suspended],
     );
 
-    // Append-only review row
+    // Append-only review row, with the post-grade totals snapshotted for the
+    // Eva feed's review_logged events.
     await client.query(
-      `INSERT INTO reviews (item_id, reviewed_at, result, box_before, box_after, session_id, answer_given, free_practice)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-      [item_id, reviewed_at, result, prev?.box ?? 0, next.box, session_id ?? null, answer_given ?? null, false],
+      `INSERT INTO reviews (item_id, reviewed_at, result, box_before, box_after, session_id, answer_given, free_practice,
+                            total_reviews, total_missed, suspended)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [item_id, reviewed_at, result, prev?.box ?? 0, next.box, session_id ?? null, answer_given ?? null, false,
+       next.total_reviews, next.total_missed, suspended],
     );
+
+    const milestone = await recordStreakMilestone(client, tz, item_id);
 
     await client.query("COMMIT");
     res.json({
@@ -165,7 +164,7 @@ reviewsRouter.post("/", async (req, res) => {
         suspended, session_id: session_id ?? null,
         front: display.front, meaning: display.meaning,
       }).catch(() => {});
-      reportStreakMilestone(tz, item_id);
+      reportStreakMilestone(milestone);
     } catch (emitErr) {
       console.error("hermes: emit setup failed", emitErr);
     }
