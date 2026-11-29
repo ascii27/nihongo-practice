@@ -1,7 +1,7 @@
-// The Eva changes feed (ASC-75): what hermes polls instead of receiving
-// Jester pushes. Two sources share one `eva_seq` cursor space:
-//   - `review_logged` — scheduled grades in `reviews` (drills stay out, as
-//     they did with Jester: they make no SRS progress)
+// The Eva changes feed (ASC-75): what hermes polls to learn what's new in the
+// app. Two sources share one `eva_seq` cursor space:
+//   - `review_logged` — scheduled grades in `reviews` (drills stay out: they
+//     make no SRS progress)
 //   - `milestone`     — rows in `eva_events`, written in the review's
 //     transaction by recordStreakMilestone below
 // Only rows recorded more than SETTLE_SECONDS ago are served, so a lower seq
@@ -104,8 +104,7 @@ export async function readChanges(after: number, limit: number): Promise<EvaChan
 
 // Call inside the review's transaction, after its row is inserted. If this
 // grade crossed a streak threshold, logs a milestone to eva_events (once per
-// threshold per day — dedupe_key) and returns it so the caller can still
-// notify Jester after COMMIT. Runs under a savepoint: a milestone is a side
+// threshold per day — dedupe_key) and returns it. Runs under a savepoint: a milestone is a side
 // note, and a failure here (say, a bogus tz) must never cost the grade itself.
 export async function recordStreakMilestone(
   client: pg.PoolClient,

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
 import express from "express";
 import request from "supertest";
 import { EvaChangesResponse } from "@nihongo/shared";
@@ -7,10 +7,6 @@ import { pool } from "../db/pool.js";
 import { passcodeMiddleware } from "../middleware/passcode.js";
 import { evaKeyMiddleware } from "../middleware/eva-key.js";
 
-vi.mock("../services/hermes.js", () => ({
-  emitReviewLogged: vi.fn(() => Promise.resolve()),
-  emitMilestone: vi.fn(() => Promise.resolve()),
-}));
 import { evaRouter } from "./eva.js";
 import { reviewsRouter } from "./reviews.js";
 
@@ -100,7 +96,7 @@ describe("GET /api/eva/changes — the feed", () => {
     expect(res.body).toEqual({ items: [], next: 42, more: false });
   });
 
-  it("serves a review_logged with today's Jester data shape", async () => {
+  it("serves a review_logged with the documented data shape", async () => {
     const id = await insertItem();
     await grade(id, { result: "missed" });
     await settleAll();

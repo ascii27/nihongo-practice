@@ -14,7 +14,6 @@
     "e2e:prod": "E2E_READ_ONLY=1 npm --workspace e2e test -- --project=iphone-17 --grep @readonly",
     "db:up": "docker compose up -d postgres",
     "db:down": "docker compose down",
-    "db:migrate": "npm --workspace server run db:migrate",
-  "hermes:type": "node scripts/hermes-type.mjs"
+    "db:migrate": "npm --workspace server run db:migrate"
   }
 }
