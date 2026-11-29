@@ -27,6 +27,7 @@ const clientDist = path.resolve(__dirname, "../../client/dist");
 
 export function createApp() {
   const app = express();
+  app.set("trust proxy", env.TRUST_PROXY_HOPS);
   app.use(express.json());
   app.get("/healthz", (_req, res) => res.json({ ok: true }));
   app.use("/audio", express.static(env.AUDIO_DIR));

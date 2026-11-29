@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { auth } from "../auth";
-import { api, AuthError } from "../api";
+import { api, ApiError, AuthError } from "../api";
 
 export function PasscodeScreen({ onAuthed }: { onAuthed: () => void }) {
   const [value, setValue] = useState("");
@@ -17,7 +17,11 @@ export function PasscodeScreen({ onAuthed }: { onAuthed: () => void }) {
       onAuthed();
     } catch (err) {
       auth.clear();
-      setError(err instanceof AuthError ? "Wrong passcode" : "Couldn't reach server");
+      setError(
+        err instanceof AuthError ? "Wrong passcode"
+        : err instanceof ApiError && err.status === 429 ? "Too many wrong tries. Wait 15 minutes, then try again."
+        : "Couldn't reach server",
+      );
     } finally {
       setBusy(false);
     }
