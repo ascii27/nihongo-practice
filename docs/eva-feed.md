@@ -34,6 +34,19 @@ apps' feed settings in hermes' `~/.hermes/.env`:
   routes and the key opens nothing else (`middleware/eva-key.ts`, mounted before
   the passcode gate).
 - Unset → 503. Wrong or missing key → 401. Compared with `timingSafeEqual`.
+- 10 wrong keys from one IP in 15 min → that IP gets 429 (with `Retry-After`)
+  for 15 min, even with the right key. Same rule, separate count, for the
+  passcode (`middleware/attempt-limiter.ts`).
+
+## Reachability
+
+spruce-cedar's exe.dev HTTPS share is **public** (since 2026-11-29), so hermes
+reaches the feed with only the key. Everything behind `/api` is still closed
+by the app itself: the passcode for the app's API, the key for `/api/eva/*`.
+Open without either: `/healthz`, the SPA shell, and `/audio/<uuid>.mp3`. The
+VM can't reach its own public URL (no hairpin), so test the public path from
+elsewhere. `TRUST_PROXY_HOPS=2` in the VM's `.env` (exe.dev proxy + nginx)
+lets the limiter see the real client IP.
 
 ## Kinds
 
