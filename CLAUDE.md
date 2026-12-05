@@ -131,7 +131,7 @@ touch targets, safe-area insets are applied once on `body`).
 
 Design docs and implementation plans for past phases are in `docs/superpowers/`.
 
-## exe.dev — deploy and live testing
+## Deploy to exe.dev and live testing
 
 The app runs on the exe.dev VM **spruce-cedar.exe.xyz** (nginx → PM2 → Express on :3001,
 local Postgres 16, app dir `/home/exedev/nihongo-practice`, env in `.env` on the VM). The
@@ -149,8 +149,41 @@ database. That is intentional: feature branches are validated live on the VM.
 
 **The workflow for a feature branch is: finish the work → `bash scripts/deploy.sh` →
 stop and let the owner test it live on <https://spruce-cedar.exe.xyz> → only then open the
-PR.** Do not open the PR first. The owner wants changes validated against the real deployed
-app and real review data rather than a throwaway local database.
+PR.** The owner wants changes validated against the real deployed app and real review data
+rather than a throwaway local database. (In Agent Works the harness opens a draft PR before the
+deploy stage; that's fine, it stays a draft until the owner has tested it live.)
+
+**Deploying is your job, not the owner's.** At the deploy stage (in Agent Works, when your
+branch gets the repo's deploy slot), deploy your branch yourself and confirm it landed. Never
+offer to deploy, ask whether to, or ask the owner to run it.
+
+**Which changes need it:**
+
+- **Deploy:** anything that runs on the VM: `client/`, `server/`, `shared/`, `db/`, `seed/`,
+  `package.json`, `package-lock.json`, `ecosystem.config.cjs`.
+- **No deploy:** changes only to `docs/`, `e2e/`, `gen/`, `README.md`, `CLAUDE.md`, or tests.
+
+**Steps**, from your worktree: run the checks in "Commands" above, then
+
+```bash
+bash scripts/deploy.sh
+```
+
+It deploys the checked-out branch: it pushes it (a no-op once the harness has pushed), then on the
+VM checks it out, builds, migrates the production database and reloads PM2. It needs SSH to
+`spruce-cedar.exe.xyz`. It ends with `==> Deploy complete: https://spruce-cedar.exe.xyz`; a
+non-zero exit is a failed deploy.
+
+**Confirm it landed:**
+
+```bash
+curl -fsS https://spruce-cedar.exe.xyz/healthz
+ssh spruce-cedar.exe.xyz git -C /home/exedev/nihongo-practice rev-parse HEAD
+git rev-parse HEAD
+```
+
+The health check must pass and the VM's HEAD must equal yours. Then check the change itself on
+the live app where you can, and report the URL the owner should open for it.
 
 ## UI validation
 
