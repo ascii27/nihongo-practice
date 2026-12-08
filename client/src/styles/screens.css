@@ -82,6 +82,9 @@
 }
 .today__hero-sub .jp { font-family: var(--font-jp); }
 .today__hero-cta { position: relative; width: 100%; }
+/* A secondary action under the hero CTA: a centred text link, not a second
+   full-width button competing with the first. */
+.today__hero-alt { position: relative; display: block; width: 100%; margin-top: 8px; text-align: center; font-size: 14px; color: var(--fg-secondary); }
 .today__hero-empty {
   position: relative;
   font-family: var(--font-jp);

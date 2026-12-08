@@ -221,8 +221,15 @@ export function DashboardScreen({
                 ? <>Today's target is done — {data.reviewed_today} reviewed.</>
                 : <>Nothing due in {label}.</>}
             </p>
+            {/* One primary action, not two. Another round keeps the learner
+                on the schedule, so when it would deal cards it is the CTA and
+                the drill — outside the schedule, often hundreds of cards —
+                drops to a quiet link beneath it. With no round on offer the
+                drill is the only way forward, so it takes the primary slot. */}
+            {roundButton}
             {data.drill_available > 0 && (
-              <button type="button" className="cta cta--primary cta--lg today__hero-cta"
+              <button type="button"
+                      className={canRound ? "linkbtn today__hero-alt" : "cta cta--primary cta--lg today__hero-cta"}
                       onClick={() => onPractice("drill")}>
                 {/* Without a tag the drill is capped (a 50-card sample), so
                     "all" would be a promise it doesn't keep. */}
@@ -231,7 +238,6 @@ export function DashboardScreen({
                   : `Drill all ${data.drill_available} anyway`}
               </button>
             )}
-            {roundButton}
           </>
         ) : pool === 0 ? (
           <>
