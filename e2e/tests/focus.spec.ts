@@ -107,6 +107,16 @@ test("focus: a met target says so, rather than 'nothing due', and a skill-only d
   await expect(page.getByText(/Nothing due/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Drill all 1 anyway" })).toBeVisible();
 
+  // One primary action: another round leads, the drill is a quiet link under it.
+  const hero = page.getByRole("tabpanel");
+  const round = hero.getByRole("button", { name: /Go another round/ });
+  const drill = hero.getByRole("button", { name: "Drill all 1 anyway" });
+  await expect(round).toHaveClass(/cta--primary/);
+  await expect(drill).not.toHaveClass(/cta--primary/);
+  await expect(drill).toHaveClass(/linkbtn/);
+  const [roundBox, drillBox] = [await round.boundingBox(), await drill.boundingBox()];
+  expect(drillBox!.y).toBeGreaterThan(roundBox!.y);
+
   // Vocab alone has far more than 50 cards: the drill is a sample, and says so.
   await page.getByRole("region", { name: "Practice" }).getByLabel("Tag").selectOption({ label: "All" });
   await expect(page.getByRole("button", { name: "Drill 50 anyway" })).toBeVisible();
