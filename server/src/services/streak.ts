@@ -3,12 +3,19 @@ import { pool } from "../db/pool.js";
 // Anything with pg's query(): the pool, or a client inside a transaction.
 type Queryable = Pick<typeof pool, "query">;
 
+// Every moment that counts as practice for the streak: a logged review, or a
+// finished Daily Scene (which logs no review, since it never grades a card).
+const PRACTICE_MOMENTS = `
+  (SELECT reviewed_at AS at FROM reviews
+   UNION ALL
+   SELECT completed_at FROM scene_attempts WHERE completed_at IS NOT NULL) AS practice`;
+
 // Returns the count of consecutive day-buckets ending "today" in the caller's
-// timezone where at least one review was logged.
+// timezone where at least one review was logged or a scene was finished.
 export async function computeStreak(tz: string, db: Queryable = pool): Promise<number> {
   const r = await db.query<{ d: string }>(
-    `SELECT DISTINCT to_char(date_trunc('day', reviewed_at AT TIME ZONE $1), 'YYYY-MM-DD') AS d
-       FROM reviews
+    `SELECT DISTINCT to_char(date_trunc('day', at AT TIME ZONE $1), 'YYYY-MM-DD') AS d
+       FROM ${PRACTICE_MOMENTS}
        ORDER BY d DESC`,
     [tz],
   );
@@ -55,12 +62,12 @@ export async function detectStreakMilestone(tz: string, db: Queryable = pool): P
   return isStreakThreshold(streak) ? streak : null;
 }
 
-// Returns the longest run of consecutive review days anywhere in history
+// Returns the longest run of consecutive practice days anywhere in history
 // (not just the run ending today), in the caller's timezone.
 export async function longestStreak(tz: string): Promise<number> {
   const r = await pool.query<{ d: string }>(
-    `SELECT DISTINCT to_char(date_trunc('day', reviewed_at AT TIME ZONE $1), 'YYYY-MM-DD') AS d
-       FROM reviews
+    `SELECT DISTINCT to_char(date_trunc('day', at AT TIME ZONE $1), 'YYYY-MM-DD') AS d
+       FROM ${PRACTICE_MOMENTS}
        ORDER BY d ASC`,
     [tz],
   );
