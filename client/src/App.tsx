@@ -10,6 +10,7 @@ import { PasscodeScreen } from "./screens/PasscodeScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { LessonsScreen } from "./screens/LessonsScreen";
 import { LessonWalkthroughScreen } from "./screens/LessonWalkthroughScreen";
+import { SceneScreen } from "./screens/SceneScreen";
 import { PracticeScreen } from "./screens/PracticeScreen";
 import { StatsScreen } from "./screens/StatsScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
@@ -19,7 +20,7 @@ import { BottomTabs, type Tab } from "./components/BottomTabs";
 type AuthState = "checking" | "needs-auth" | "authed";
 // `practice` (the card-playing engine) has no tab of its own; it plays the
 // current focus as the day's session or as a drill, or the whole deck (SRS).
-type Route = Tab | "settings" | "lesson" | "practice";
+type Route = Tab | "settings" | "lesson" | "practice" | "scene";
 
 export default function App() {
   const [authState, setAuthState] = useState<AuthState>("checking");
@@ -71,6 +72,7 @@ export default function App() {
         onOpenSettings={() => go("settings")}
         onStartLesson={(id) => { setLessonId(id); go("lesson"); }}
         onOpenLessons={() => go("lessons")}
+        onOpenScene={() => go("scene")}
         onTagsChanged={refreshTags}
         target={todayTarget}
       />
@@ -81,6 +83,8 @@ export default function App() {
     active = lessonId
       ? <LessonWalkthroughScreen lessonId={lessonId} onExit={() => go("today")} />
       : <LessonsScreen onOpenLesson={(id) => { setLessonId(id); setRoute("lesson"); }} />;
+  } else if (route === "scene") {
+    active = <SceneScreen onExit={() => go("today")} />;
   } else if (route === "practice") {
     active = (
       <PracticeScreen
@@ -111,8 +115,8 @@ export default function App() {
   }
 
   // The tab bar is hidden on full-bleed screens (practice) and sub-pages.
-  const fullBleed = route === "practice" || route === "settings" || route === "lesson";
-  const tab: Tab = route === "settings" || route === "lesson" || route === "practice" ? "today" : route;
+  const fullBleed = route === "practice" || route === "settings" || route === "lesson" || route === "scene";
+  const tab: Tab = route === "settings" || route === "lesson" || route === "practice" || route === "scene" ? "today" : route;
 
   return (
     <div className="app dir-ink">

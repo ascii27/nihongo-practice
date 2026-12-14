@@ -276,3 +276,18 @@ export function fetchTodayLesson(): Promise<TodayLessonResponse> {
 export function updateLessonState(id: string, body: LessonStateUpdate): Promise<void> {
   return api<void>(`/api/lessons/${id}/state`, { method: "PATCH", body: JSON.stringify(body) });
 }
+
+// ----- Daily Scene (ASC-172) -----
+import type { SceneTodayResponse, SceneAttemptRequest, SceneAttemptResponse } from "@nihongo/shared";
+
+// Today's scene for the learner's local day. The first call of the day starts
+// generation and answers `preparing`; poll until it is `ready`.
+export function fetchTodayScene(): Promise<SceneTodayResponse> {
+  return api<SceneTodayResponse>(`/api/scene/today?tz=${encodeURIComponent(browserTz())}`);
+}
+export function retryScene(id: string): Promise<SceneTodayResponse> {
+  return api<SceneTodayResponse>(`/api/scene/${id}/retry`, { method: "POST" });
+}
+export function submitSceneAttempt(id: string, body: SceneAttemptRequest): Promise<SceneAttemptResponse> {
+  return api<SceneAttemptResponse>(`/api/scene/${id}/attempt`, { method: "POST", body: JSON.stringify(body) });
+}

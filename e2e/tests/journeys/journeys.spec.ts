@@ -133,9 +133,13 @@ test.describe("@readonly views", () => {
     ];
     for (const s of sections) await s.scrollIntoViewIfNeeded();
     await expectFits(page, "Today hero", sections);
+    // Today's scene row sits under the practice hero (whatever state it is in).
+    const scene = page.locator(".today-scene");
+    await scene.scrollIntoViewIfNeeded();
+    await expectFits(page, "Today, scene row", [scene]);
     // The add hero, and the lesson row below it, are the bottom of the page.
     const addTabs = page.getByRole("region", { name: "Add cards" }).getByRole("tablist");
-    const lesson = page.locator(".today-lesson");
+    const lesson = page.locator(".today-lesson:not(.today-scene)");
     for (const s of [addTabs, lesson]) await s.scrollIntoViewIfNeeded();
     await expectFits(page, "Today, add hero", [addTabs]);
     await expectFits(page, "Today, lesson row", [lesson]);

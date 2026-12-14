@@ -111,6 +111,14 @@ how CI, e2e, and offline dev run. Generated Japanese goes through the kuromoji t
 `furigana.ts` to get `<ruby>` markup, and is sanitized in `shared/src/sanitize.ts` before it
 reaches the database.
 
+**Daily Scene** (`services/scene.ts`, `scene-select.ts`, `gen/src/scene.ts`): one short
+real-life scene per local day, written by Claude around 4–6 vocab words at box 3+
+(`GET /api/scene/today` generates on first request and answers `preparing` meanwhile).
+The model's JSON is the shared `SceneGenOutput` schema; `validateScene` checks every target
+word is in the text (inflection-aware, via kuromoji base forms) before anything is stored.
+A scene **never touches `review_state`**: results go to `scene_attempts.word_results`, and a
+finished scene counts toward the streak (`streak.ts` unions it with `reviews`).
+
 **Eva feed.** The app pushes nothing out. Hermes (the Eva agent) polls
 `GET /api/eva/changes` every 15 minutes; `services/eva-feed.ts` builds it from scheduled
 `reviews` rows (`review_logged`) and `eva_events` rows (`milestone`, written inside the

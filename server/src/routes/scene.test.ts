@@ -60,7 +60,7 @@ async function snapshotSrs() {
   return { rs: rs.rows, rv: rv.rows };
 }
 
-function attempt(id: string, body: unknown) {
+function attempt(id: string, body: object) {
   return request(app).post(`/api/scene/${id}/attempt`).set("X-Passcode", PASSCODE).send(body);
 }
 

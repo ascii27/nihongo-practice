@@ -6,6 +6,7 @@ import { SKILL_ORDER } from "../lib/skills";
 import { focusLabel } from "../lib/focus";
 import { FocusPickers } from "../components/FocusPickers";
 import { QuickAddForm, isQuickKind } from "../components/QuickAddForm";
+import { SceneRow } from "../components/SceneRow";
 import { IconChevron, IconCycle, IconDaily, IconStudy } from "../components/icons";
 import { loadHeroTab, saveHeroTab, type HeroTab, type PracticeKind } from "../lib/practice";
 import type { TodayTarget } from "../lib/today";
@@ -18,6 +19,7 @@ type Props = {
   onOpenSettings: () => void;
   onStartLesson: (id: string) => void;
   onOpenLessons: () => void;
+  onOpenScene: () => void;                   // today's Daily Scene
   onTagsChanged: () => void;                 // a tagged add changes the tag's count
   // A hand-off from Library: scroll to that hero, and for "add" preset the
   // card type (vocab, kanji or grammar) and the tag from what Library showed.
@@ -25,7 +27,7 @@ type Props = {
 };
 
 export function DashboardScreen({
-  focus, tags, onFocusChange, onPractice, onOpenSettings, onStartLesson, onOpenLessons, onTagsChanged, target,
+  focus, tags, onFocusChange, onPractice, onOpenSettings, onStartLesson, onOpenLessons, onOpenScene, onTagsChanged, target,
 }: Props) {
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [today, setToday] = useState<TodayLessonResponse | null>(null);
@@ -290,6 +292,9 @@ export function DashboardScreen({
         </>)}
         </div>
       </section>
+
+      {/* Today's scene: a short real-life scene built from drilled words. */}
+      <SceneRow onOpen={onOpenScene} />
 
       {/* The second of Today's two jobs: putting new cards in. Library's skill
           view lands here with the generator preset to that skill. */}
