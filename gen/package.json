@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@nihongo/shared": "*",
     "@anthropic-ai/sdk": "^0.39.0",
     "kuromoji": "^0.1.2"
   },

@@ -876,3 +876,188 @@ export type QuickAddItemResponse = z.infer<typeof QuickAddItemResponse>;
 
 export const TagCandidatesResponse = z.object({ items: z.array(LibraryItem) });
 export type TagCandidatesResponse = z.infer<typeof TagCandidatesResponse>;
+
+// ----- Daily Scene (ASC-172) -----
+// Once a day Claude writes a short real-life scene around 4–6 vocab words the
+// learner has already drilled (SRS box 3+). Step 1 reads it, step 2 fills in
+// blanks. A scene never changes review_state; it only logs what happened.
+
+// What the model must return. Parsed and validated in gen/ (parseSceneOutput)
+// before anything is stored; a response that fails is retried once.
+export const SceneGenLine = z.object({
+  speaker: z.string().min(1).max(40),      // a role or name, in Japanese (店員, 田中さん)
+  jp: z.string().min(1).max(200),
+  en: z.string().min(1).max(300),
+});
+export type SceneGenLine = z.infer<typeof SceneGenLine>;
+
+export const SceneGenOutput = z.object({
+  title: z.string().min(1).max(80),        // short English title
+  setting: z.string().min(1).max(160),     // one English sentence: where, who, what
+  lines: z.array(SceneGenLine).min(6).max(10),
+  // The target words as they appear in the text.
+  targets: z.array(z.object({
+    word: z.string().min(1),               // dictionary form, exactly as given in the prompt
+    surface: z.string().min(1),            // the form used in the text (食べました → 食べ… is fine)
+    reading: z.string(),
+    meaning: z.string(),
+  })).min(1).max(8),
+  // Glosses for non-target words a learner at this level might not know.
+  glosses: z.array(z.object({
+    surface: z.string().min(1),
+    reading: z.string(),
+    meaning: z.string(),
+  })).max(12).default([]),
+  questions: z.array(z.object({
+    question: z.string().min(1),           // English
+    options: z.array(z.string().min(1)).length(3),
+    answer_index: z.number().int().min(0).max(2),
+  })).length(2),
+  blanks: z.array(z.object({
+    word: z.string().min(1),               // which target word (dictionary form)
+    line_index: z.number().int().min(0),
+    answer: z.string().min(1),             // exact substring of that line
+    distractors: z.array(z.string().min(1)).length(2),
+    alternates: z.array(z.string()).default([]),
+  })).min(3).max(6),
+  // Phase 2 (own-words step) — generated now so it needs no regeneration.
+  open_prompt: z.object({
+    prompt_en: z.string().min(1),
+    model_answer_jp: z.string().min(1),
+    model_answer_en: z.string().min(1),
+  }),
+});
+export type SceneGenOutput = z.infer<typeof SceneGenOutput>;
+
+// Render-ready scene, stored in scenes.content. Japanese is pre-split into
+// segments so the client never tokenizes: each segment carries ruby HTML, and
+// a segment with `gloss` is tappable for its meaning.
+export const SceneSegment = z.object({
+  ruby: z.string(),
+  gloss: z.number().int().min(0).optional(),   // index into `glosses`
+});
+export type SceneSegment = z.infer<typeof SceneSegment>;
+
+export const SceneFillSegment = z.union([
+  z.object({ ruby: z.string() }),
+  z.object({ blank: z.number().int().min(0) }), // index into `blanks`
+]);
+export type SceneFillSegment = z.infer<typeof SceneFillSegment>;
+
+export const SceneGloss = z.object({
+  surface: z.string(),
+  reading: z.string(),
+  meaning: z.string(),
+  item_id: z.string().uuid().nullable(),   // set for target words
+});
+export type SceneGloss = z.infer<typeof SceneGloss>;
+
+export const SceneTarget = z.object({
+  item_id: z.string().uuid(),
+  word: z.string(),
+  surface: z.string(),
+  reading: z.string(),
+  meaning: z.string(),
+});
+export type SceneTarget = z.infer<typeof SceneTarget>;
+
+export const SceneBlank = z.object({
+  item_id: z.string().uuid(),
+  word: z.string(),
+  answer: z.string(),
+  options: z.array(z.string()).length(3),  // answer + 2 distractors, shuffled
+  answer_index: z.number().int().min(0).max(2),
+  alternates: z.array(z.string()),
+});
+export type SceneBlank = z.infer<typeof SceneBlank>;
+
+export const SceneContent = z.object({
+  title: z.string(),
+  setting: z.string(),
+  lines: z.array(z.object({
+    speaker: z.string(),
+    en: z.string(),
+    segments: z.array(SceneSegment),
+    fill: z.array(SceneFillSegment),       // the same line with its blanks cut out
+  })),
+  glosses: z.array(SceneGloss),
+  targets: z.array(SceneTarget),
+  questions: z.array(z.object({
+    question: z.string(),
+    options: z.array(z.string()),
+    answer_index: z.number().int().min(0),
+  })),
+  blanks: z.array(SceneBlank),
+  open_prompt: z.object({
+    prompt_en: z.string(),
+    model_answer_ruby: z.string(),
+    model_answer_en: z.string(),
+  }),
+});
+export type SceneContent = z.infer<typeof SceneContent>;
+
+export const SceneWordResult = z.object({
+  item_id: z.string().uuid(),
+  word: z.string(),
+  step: z.enum(["read", "fill"]),          // furthest step the word was tested in
+  correct: z.boolean().nullable(),         // null: read, not blanked
+  looked_up: z.boolean(),                  // tapped for its gloss
+});
+export type SceneWordResult = z.infer<typeof SceneWordResult>;
+
+export const SceneProgress = z.object({
+  step: z.enum(["not_started", "read", "done"]),
+  comprehension: z.array(z.object({
+    question_index: z.number().int().min(0),
+    chosen_index: z.number().int().min(0),
+    correct: z.boolean(),
+  })),
+  word_results: z.array(SceneWordResult),
+  score: z.object({ correct: z.number().int(), total: z.number().int() }).nullable(),
+  completed_at: z.string().nullable(),
+});
+export type SceneProgress = z.infer<typeof SceneProgress>;
+
+export const SceneView = z.object({
+  id: z.string().uuid(),
+  local_date: z.string(),                  // YYYY-MM-DD
+  content: SceneContent,
+  progress: SceneProgress,
+});
+export type SceneView = z.infer<typeof SceneView>;
+
+// GET /api/scene/today?tz=… — generates on the first request of the day.
+export const SCENE_MIN_WORDS = 4;
+export const SceneTodayResponse = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("not_enough"), eligible_count: z.number().int(), needed: z.number().int() }),
+  z.object({ state: z.literal("preparing"), scene_id: z.string().uuid() }),
+  z.object({ state: z.literal("error"), scene_id: z.string().uuid(), error: z.string() }),
+  z.object({ state: z.literal("ready"), scene: SceneView }),
+]);
+export type SceneTodayResponse = z.infer<typeof SceneTodayResponse>;
+
+// POST /api/scene/:id/attempt — finish a step. The server grades the blanks
+// itself from the stored scene; `looked_up` lists target item ids tapped for
+// their gloss so far.
+export const SceneAttemptRequest = z.discriminatedUnion("step", [
+  z.object({
+    step: z.literal("read"),
+    comprehension: z.array(z.object({
+      question_index: z.number().int().min(0),
+      chosen_index: z.number().int().min(0),
+    })).max(10),
+    looked_up: z.array(z.string().uuid()).max(20).default([]),
+  }),
+  z.object({
+    step: z.literal("fill"),
+    answers: z.array(z.object({
+      blank_index: z.number().int().min(0),
+      chosen_index: z.number().int().min(0),
+    })).max(10),
+    looked_up: z.array(z.string().uuid()).max(20).default([]),
+  }),
+]);
+export type SceneAttemptRequest = z.infer<typeof SceneAttemptRequest>;
+
+export const SceneAttemptResponse = z.object({ progress: SceneProgress });
+export type SceneAttemptResponse = z.infer<typeof SceneAttemptResponse>;

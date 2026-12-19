@@ -22,3 +22,8 @@ export {
   generateKanjiMnemonic,
   GenerateError,
 } from "./generate.js";
+export {
+  buildScenePrompt, parseSceneOutput, validateScene, buildSceneContent, generateScene,
+  fakeSceneOutput, locateWord, normalizeWord, SceneGenerateError, SCENE_SITUATIONS,
+  type SceneTargetInput, type ValidatedScene,
+} from "./scene.js";
