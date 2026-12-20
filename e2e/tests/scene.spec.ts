@@ -25,6 +25,16 @@ test("a day's scene: read, answer, fill in, finish, and it stays done", async ({
   await expect(page.getByText("Step 1 · Read")).toBeVisible();
   await expect(page.getByRole("list", { name: "Step 1 of 2" })).toBeVisible();
   await expectPrimaryInView(page, /Questions →/);
+  // Furigana start hidden (ASC-184) and toggle from the top bar.
+  const furigana = page.getByRole("button", { name: "Furigana" });
+  const rt = page.locator(".scene-line__jp rt").first();
+  await expect(furigana).toHaveAttribute("aria-pressed", "false");
+  await expect(rt).toBeHidden();
+  await furigana.click();
+  await expect(furigana).toHaveAttribute("aria-pressed", "true");
+  await expect(rt).toBeVisible();
+  await furigana.click();
+  await expect(rt).toBeHidden();
   // Tap a word for its gloss.
   const word = page.locator(".scene__word.is-target").first();
   await word.click();

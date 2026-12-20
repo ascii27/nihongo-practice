@@ -25,6 +25,9 @@ export function SceneScreen({ onExit }: Props) {
   const [progress, setProgress] = useState<SceneProgress | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [english, setEnglish] = useState(false);
+  // Furigana start hidden: the scene is for recalling words, not reading
+  // them off the ruby. Not persisted, so every scene opens hidden.
+  const [furigana, setFurigana] = useState(false);
   const [gloss, setGloss] = useState<number | null>(null);
   const [lookedUp, setLookedUp] = useState<Set<string>>(new Set());
   const [answers, setAnswers] = useState<Choice[]>([]);     // comprehension
@@ -104,11 +107,16 @@ export function SceneScreen({ onExit }: Props) {
     looked_up: [...lookedUp],
   })).progress, { kind: "finish" });
 
+  const sceneClass = `screen screen--practice scene${furigana ? "" : " scene--no-furigana"}`;
   const stepNo = phase.kind === "read" || phase.kind === "questions" ? 1 : phase.kind === "fill" ? 2 : 3;
   const topBar = (
     <div className="scene-bar">
       <button type="button" className="practice-bar__close" onClick={onExit} aria-label="Close scene"><IconClose /></button>
       <h1 className="scene-bar__title">{c.title}</h1>
+      <button type="button" className="scene-bar__furigana jp" aria-pressed={furigana} aria-label="Furigana"
+              onClick={() => setFurigana((v) => !v)}>
+        ふりがな
+      </button>
       <ol className="scene-bar__dots" aria-label={stepNo <= 2 ? `Step ${stepNo} of 2` : "Done"}>
         {[1, 2].map((n) => (
           <li key={n} className={`scene-bar__dot ${n === stepNo ? "is-current" : n < stepNo ? "is-done" : ""}`} />
@@ -129,7 +137,7 @@ export function SceneScreen({ onExit }: Props) {
   if (phase.kind === "finish") {
     const results = new Map(progress.word_results.map((w) => [w.item_id, w]));
     return (
-      <main className="screen screen--practice scene">
+      <main className={sceneClass}>
         {topBar}
         <div className="scene__body" ref={bodyRef}>
           <div className="scene-finish">
@@ -171,7 +179,7 @@ export function SceneScreen({ onExit }: Props) {
   // ----- Read (and the read-only review of a finished scene) -----
   if (phase.kind === "read" || phase.kind === "review") {
     return (
-      <main className="screen screen--practice scene">
+      <main className={sceneClass}>
         {topBar}
         <div className="scene__body" ref={bodyRef}>
           <p className="scene__kicker">{phase.kind === "read" ? "Step 1 · Read" : "Today's scene"}</p>
@@ -206,7 +214,7 @@ export function SceneScreen({ onExit }: Props) {
     const a = answers[i];
     const isLast = i + 1 >= c.questions.length;
     return (
-      <main className="screen screen--practice scene">
+      <main className={sceneClass}>
         {topBar}
         <div className="scene__body" ref={bodyRef}>
           <p className="scene__kicker">Step 1 · Question {i + 1} of {c.questions.length}</p>
@@ -240,7 +248,7 @@ export function SceneScreen({ onExit }: Props) {
   const f = fills[bi];
   const isLastBlank = bi + 1 >= c.blanks.length;
   return (
-    <main className="screen screen--practice scene">
+    <main className={sceneClass}>
       {topBar}
       <div className="scene__body" ref={bodyRef}>
         <p className="scene__kicker">Step 2 · Fill in</p>
