@@ -1023,6 +1023,11 @@
 .scene { display: flex; flex-direction: column; overflow: hidden; }
 .scene-bar { display: flex; align-items: center; gap: 12px; padding: 10px 20px 8px; flex-shrink: 0; }
 .scene-bar__title { flex: 1; min-width: 0; margin: 0; font-family: var(--font-display); font-size: 16px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
+/* Furigana toggle (ASC-184). Hidden rt keeps its space, so toggling never
+   reflows the scene; the gloss card still gives the reading on tap. */
+.scene-bar__furigana { flex: none; min-height: 44px; padding: 0 12px; margin: -6px 0; border: 1px solid var(--border); border-radius: 999px; background: none; font-size: 12px; color: var(--fg-tertiary); cursor: pointer; }
+.scene-bar__furigana[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-muted); color: var(--accent); }
+.scene--no-furigana rt { visibility: hidden; }
 .scene-bar__dots { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; flex: none; }
 .scene-bar__dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-border-strong); }
 .scene-bar__dot.is-done { background: var(--fg-secondary); }
