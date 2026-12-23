@@ -477,8 +477,8 @@ describe("parseKanjiMnemonic", () => {
     const out = parseKanjiMnemonic(JSON.stringify(valid));
     expect(out.meaning.gloss).toBe("organize");
     expect(out.readings).toHaveLength(1);
-    expect(out.readings[0].sound_hook).toBe("SAY");
-    expect(out.readings[0].sentence_japanese).toBe("部屋を整理しました。");
+    expect(out.readings[0]!.sound_hook).toBe("SAY");
+    expect(out.readings[0]!.sentence_japanese).toBe("部屋を整理しました。");
     expect(out.recap).toEqual(["セイ -> SAY it looks good"]);
   });
 
@@ -489,7 +489,7 @@ describe("parseKanjiMnemonic", () => {
 
   it("keeps an optional note when present", () => {
     const withNote = { ...valid, readings: [{ ...reading, note: "整える = you arrange something" }] };
-    expect(parseKanjiMnemonic(JSON.stringify(withNote)).readings[0].note)
+    expect(parseKanjiMnemonic(JSON.stringify(withNote)).readings[0]!.note)
       .toBe("整える = you arrange something");
   });
 
@@ -502,7 +502,7 @@ describe("parseKanjiMnemonic", () => {
     const five = { ...valid, readings: [1, 2, 3, 4, 5].map((n) => ({ ...reading, reading: `セイ${n}` })) };
     const out = parseKanjiMnemonic(JSON.stringify(five));
     expect(out.readings).toHaveLength(4);
-    expect(out.readings[3].reading).toBe("セイ4");
+    expect(out.readings[3]!.reading).toBe("セイ4");
   });
 
   it("throws when meaning fields are missing", () => {

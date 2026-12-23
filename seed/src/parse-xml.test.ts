@@ -27,9 +27,9 @@ describe("parseDeckXml", () => {
     expect(cards).toHaveLength(2);
     expect(cards[0]).toMatchObject({ japanese: "尊敬語", english: "honorific language" });
     expect(cards[1]).toMatchObject({ japanese: "潰れて", english: "Collapsed" });
-    expect(cards[0].external_id).toMatch(/^seed-[0-9a-f]{12}$/);
-    expect(cards[0].external_id).not.toEqual(cards[1].external_id);
-    expect(parseDeckXml(xml)[0].external_id).toEqual(cards[0].external_id);
+    expect(cards[0]!.external_id).toMatch(/^seed-[0-9a-f]{12}$/);
+    expect(cards[0]!.external_id).not.toEqual(cards[1]!.external_id);
+    expect(parseDeckXml(xml)[0]!.external_id).toEqual(cards[0]!.external_id);
   });
 
   it("skips cards missing required fields", () => {

@@ -25,6 +25,8 @@ npm run dev:e2e          # same, with NIHONGO_FAKE_AI=1 (no real Claude calls)
 
 npm run build            # shared → server → client (server/shared "build" is tsc --noEmit)
 npm test                 # vitest across shared, gen, seed, server
+npm run lint             # oxlint, all workspaces (CI blocks on it)
+npm run typecheck        # tsc, all workspaces
 npm run e2e              # Playwright (needs a running app + DATABASE_URL)
 ```
 

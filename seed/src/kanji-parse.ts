@@ -35,14 +35,14 @@ function walk(g: GNode, paths: PathNode[], radical: { value: string | null }): v
 
 function strokeNumber(id: string | undefined): number {
   const m = id?.match(/-s(\d+)\b/);
-  return m ? parseInt(m[1], 10) : Number.MAX_SAFE_INTEGER;
+  return m ? parseInt(m[1]!, 10) : Number.MAX_SAFE_INTEGER;
 }
 
 function charFromKanjiId(id: string | undefined): string | null {
   // id looks like "kvg:kanji_04e00" (optionally with a "-Variant" suffix).
   const m = id?.match(/kvg:kanji_([0-9a-fA-F]+)/);
   if (!m) return null;
-  const cp = parseInt(m[1], 16);
+  const cp = parseInt(m[1]!, 16);
   if (!Number.isFinite(cp)) return null;
   return String.fromCodePoint(cp);
 }

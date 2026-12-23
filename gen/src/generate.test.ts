@@ -295,7 +295,7 @@ describe("generateListeningBatch (fake mode)", () => {
     try {
       const r = await generateListeningBatch({ count: 1 });
       expect(r.items).toHaveLength(1);
-      expect(r.items[0].questions.length).toBeGreaterThanOrEqual(2);
+      expect(r.items[0]!.questions.length).toBeGreaterThanOrEqual(2);
       expect(r.usage.output_tokens).toBe(0);
     } finally {
       if (prev === undefined) delete process.env.NIHONGO_FAKE_AI;
@@ -408,7 +408,7 @@ describe("generateKanjiMnemonic", () => {
   it("returns the parsed mnemonic and the usage", async () => {
     const { client, create } = fakeClient([{ text: JSON.stringify(body), in: 120, out: 60 }]);
     const out = await generateKanjiMnemonic({ ...args, client });
-    expect(out.mnemonic.readings[0].sound_hook).toBe("SAY");
+    expect(out.mnemonic.readings[0]!.sound_hook).toBe("SAY");
     expect(out.usage).toEqual({ input_tokens: 120, output_tokens: 60 });
     expect(create).toHaveBeenCalledOnce();
     expect(create.mock.calls[0]![0].messages[0].content).toContain("整");
