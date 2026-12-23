@@ -30,8 +30,13 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "24", cache: "npm" }
       - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm --workspace shared test -- --coverage --coverage.reporter=text
+      - run: npm --workspace gen test -- --coverage --coverage.reporter=text
+      - run: npm --workspace seed test -- --coverage --coverage.reporter=text
       - run: npm --workspace server run db:migrate
-      - run: npm --workspace server test
+      - run: npm --workspace server test -- --coverage --coverage.reporter=text
 
   e2e:
     # Pinned: ubuntu-latest moved to 26.04, where Playwright can't install

@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { loadFixture } from "./fixtures";
-import { login, generateCards, openLibrary, expectSkillCount } from "./helpers";
+import { login, generateCards, expectSkillCount } from "./helpers";
 
 test.beforeEach(() => {
   loadFixture("seed-test-empty");

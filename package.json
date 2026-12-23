@@ -2,8 +2,17 @@
   "name": "nihongo-practice",
   "private": true,
   "version": "0.0.0",
-  "engines": { "node": ">=24" },
-  "workspaces": ["shared", "gen", "server", "client", "e2e", "seed"],
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "shared",
+    "gen",
+    "server",
+    "client",
+    "e2e",
+    "seed"
+  ],
   "scripts": {
     "dev": "npm --workspace server run dev & npm --workspace client run dev",
     "dev:e2e": "NIHONGO_FAKE_AI=1 npm --workspace server run dev & npm --workspace client run dev",
@@ -14,6 +23,12 @@
     "e2e:prod": "E2E_READ_ONLY=1 npm --workspace e2e test -- --project=iphone-17 --grep @readonly",
     "db:up": "docker compose up -d postgres",
     "db:down": "docker compose down",
-    "db:migrate": "npm --workspace server run db:migrate"
+    "db:migrate": "npm --workspace server run db:migrate",
+    "lint": "oxlint",
+    "typecheck": "tsc -p shared --noEmit && tsc -p gen --noEmit && tsc -p seed --noEmit && tsc -p server --noEmit && tsc -p client --noEmit"
+  },
+  "devDependencies": {
+    "@vitest/coverage-v8": "2.1.9",
+    "oxlint": "1.99.0"
   }
 }
