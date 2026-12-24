@@ -7,8 +7,9 @@ import { pool } from "./pool.js";
 // or every test would run against a table with no settings row.
 export async function resetDb(): Promise<void> {
   await pool.query(`
-    TRUNCATE TABLE reviews, review_state, items, sessions, generations, lessons, kanji, tags, daily_rounds, eva_events, scenes, scene_attempts
+    TRUNCATE TABLE reviews, review_state, items, sessions, generations, lessons, kanji, tags, daily_rounds, eva_events, scenes, scene_attempts,
+      chats, chat_messages, chat_card_results, chat_mistakes, chat_study_areas
     RESTART IDENTITY CASCADE
   `);
-  await pool.query(`UPDATE app_settings SET daily_review_target = 30, updated_at = now()`);
+  await pool.query(`UPDATE app_settings SET daily_review_target = 30, jlpt_level = 'N5', updated_at = now()`);
 }

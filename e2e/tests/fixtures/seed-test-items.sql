@@ -2,7 +2,7 @@ TRUNCATE TABLE reviews, review_state, items, sessions, daily_rounds, tags RESTAR
 
 -- app_settings is a seeded singleton — reset its value rather than truncating,
 -- or the app would run against a table with no settings row. Mirrors resetDb().
-UPDATE app_settings SET daily_review_target = 30, updated_at = now();
+UPDATE app_settings SET daily_review_target = 30, jlpt_level = 'N5', updated_at = now();
 
 INSERT INTO items (skill, prompt, answer, source, external_id) VALUES
 ('vocab',

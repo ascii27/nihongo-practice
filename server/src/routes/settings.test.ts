@@ -26,19 +26,19 @@ describe("GET /api/settings/status", () => {
     process.env.ANTHROPIC_API_KEY = "sk-test-something";
     const res = await request(app).get("/api/settings/status").set("X-Passcode", PASSCODE);
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ ai_key_configured: true, daily_review_target: 30 });
+    expect(res.body).toEqual({ ai_key_configured: true, daily_review_target: 30, jlpt_level: "N5" });
   });
 
   it("reports configured=false when ANTHROPIC_API_KEY is empty/unset", async () => {
     delete process.env.ANTHROPIC_API_KEY;
     const res = await request(app).get("/api/settings/status").set("X-Passcode", PASSCODE);
-    expect(res.body).toEqual({ ai_key_configured: false, daily_review_target: 30 });
+    expect(res.body).toEqual({ ai_key_configured: false, daily_review_target: 30, jlpt_level: "N5" });
   });
 
   it("reports configured=false when ANTHROPIC_API_KEY is whitespace", async () => {
     process.env.ANTHROPIC_API_KEY = "   ";
     const res = await request(app).get("/api/settings/status").set("X-Passcode", PASSCODE);
-    expect(res.body).toEqual({ ai_key_configured: false, daily_review_target: 30 });
+    expect(res.body).toEqual({ ai_key_configured: false, daily_review_target: 30, jlpt_level: "N5" });
   });
 });
 
@@ -53,7 +53,7 @@ describe("PATCH /api/settings", () => {
       .patch("/api/settings").set("X-Passcode", PASSCODE)
       .send({ daily_review_target: 50 });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ daily_review_target: 50 });
+    expect(res.body).toEqual({ daily_review_target: 50, jlpt_level: "N5" });
 
     const row = await pool.query(`SELECT daily_review_target FROM app_settings`);
     expect(row.rows[0].daily_review_target).toBe(50);
@@ -84,5 +84,48 @@ describe("PATCH /api/settings", () => {
         .send({ daily_review_target: n });
       expect(res.status).toBe(200);
     }
+  });
+});
+
+describe("PATCH /api/settings — My level", () => {
+  const patch = (body: unknown) =>
+    request(app).patch("/api/settings").set("X-Passcode", PASSCODE).send(body as object);
+
+  it("saves the level and GET /status reflects it", async () => {
+    const res = await patch({ jlpt_level: "N3" });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ daily_review_target: 30, jlpt_level: "N3" });
+    const status = await request(app).get("/api/settings/status").set("X-Passcode", PASSCODE);
+    expect(status.body.jlpt_level).toBe("N3");
+  });
+
+  it("saving the level leaves the daily target alone, and the reverse", async () => {
+    await patch({ daily_review_target: 60 });
+    await patch({ jlpt_level: "N2" });
+    let row = await pool.query(`SELECT daily_review_target, jlpt_level FROM app_settings`);
+    expect(row.rows[0]).toEqual({ daily_review_target: 60, jlpt_level: "N2" });
+
+    await patch({ daily_review_target: 20 });
+    row = await pool.query(`SELECT daily_review_target, jlpt_level FROM app_settings`);
+    expect(row.rows[0]).toEqual({ daily_review_target: 20, jlpt_level: "N2" });
+  });
+
+  it("saves both at once", async () => {
+    const res = await patch({ daily_review_target: 40, jlpt_level: "N1" });
+    expect(res.body).toEqual({ daily_review_target: 40, jlpt_level: "N1" });
+  });
+
+  it("rejects an unknown level or an empty body and changes nothing", async () => {
+    for (const body of [{ jlpt_level: "N6" }, { jlpt_level: "n4" }, { jlpt_level: null }, {}]) {
+      const res = await patch(body);
+      expect(res.status, `body ${JSON.stringify(body)} should be rejected`).toBe(400);
+      expect(res.body.code).toBe("INVALID_SETTINGS");
+    }
+    const row = await pool.query(`SELECT daily_review_target, jlpt_level FROM app_settings`);
+    expect(row.rows[0]).toEqual({ daily_review_target: 30, jlpt_level: "N5" });
+  });
+
+  it("the database refuses a level outside N5–N1", async () => {
+    await expect(pool.query(`UPDATE app_settings SET jlpt_level = 'N6'`)).rejects.toThrow(/check/i);
   });
 });

@@ -1,14 +1,24 @@
+import { CHAT_LIMITS } from "@nihongo/shared";
 import { pool } from "../db/pool.js";
 
 // Anything with pg's query(): the pool, or a client inside a transaction.
 type Queryable = Pick<typeof pool, "query">;
 
-// Every moment that counts as practice for the streak: a logged review, or a
-// finished Daily Scene (which logs no review, since it never grades a card).
+// Every moment that counts as practice for the streak: a logged review, a
+// finished Daily Scene (which logs no review, since it never grades a card), or
+// a finished live chat with enough learner messages to be real practice —
+// counted at ended_at, the moment End was tapped. Review rows a chat logs
+// (chat_id set) are left out: the chat itself is the practice moment.
+const CHAT_MIN_MESSAGES = Number(CHAT_LIMITS.min_learner_messages_for_streak);
 const PRACTICE_MOMENTS = `
-  (SELECT reviewed_at AS at FROM reviews
+  (SELECT reviewed_at AS at FROM reviews WHERE chat_id IS NULL
    UNION ALL
-   SELECT completed_at FROM scene_attempts WHERE completed_at IS NOT NULL) AS practice`;
+   SELECT completed_at FROM scene_attempts WHERE completed_at IS NOT NULL
+   UNION ALL
+   SELECT c.ended_at FROM chats c
+    WHERE c.status = 'ended'
+      AND (SELECT count(*) FROM chat_messages m
+            WHERE m.chat_id = c.id AND m.role = 'learner') >= ${CHAT_MIN_MESSAGES}) AS practice`;
 
 // Returns the count of consecutive day-buckets ending "today" in the caller's
 // timezone where at least one review was logged or a scene was finished.
@@ -47,14 +57,17 @@ export function isStreakThreshold(n: number): n is StreakThreshold {
 // After a fresh review is inserted (pass the transaction's client so the new
 // row is visible): if it is the FIRST review of "today" in the
 // caller's timezone AND the current streak has just reached a milestone
-// threshold (7/14/30), return that threshold; otherwise null. The
+// threshold (7/14/30), return that threshold; otherwise null. Chat review
+// rows don't count as "the first review": a chat earlier today must not
+// swallow the milestone the day's first real review would have fired. The
 // first-of-today gate prevents re-emitting the milestone on later same-day
 // reviews (natural key = streak_days + session_date).
 export async function detectStreakMilestone(tz: string, db: Queryable = pool): Promise<StreakThreshold | null> {
   const todayStr = ymdInTz(new Date(), tz);
   const r = await db.query<{ c: string }>(
     `SELECT count(*)::text AS c FROM reviews
-      WHERE to_char(date_trunc('day', reviewed_at AT TIME ZONE $1), 'YYYY-MM-DD') = $2`,
+      WHERE chat_id IS NULL
+        AND to_char(date_trunc('day', reviewed_at AT TIME ZONE $1), 'YYYY-MM-DD') = $2`,
     [tz, todayStr],
   );
   if (Number(r.rows[0]?.c ?? 0) !== 1) return null; // not the first review of today

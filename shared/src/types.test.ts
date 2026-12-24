@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { Skill, ListeningPrompt, ListeningAnswer, DashboardResponse, CreateLessonRequest, LessonDetail, TodayLessonResponse, LessonBlock, UpdateSettingsRequest, SettingsStatusResponse } from "./types.js";
+import { Skill, ListeningPrompt, ListeningAnswer, DashboardResponse, CreateLessonRequest, LessonDetail, TodayLessonResponse, LessonBlock, UpdateSettingsRequest, SettingsStatusResponse,
+  CHAT_LIMITS, CHAT_SCENARIOS, ChatScenarioId, StartChatRequest, SendChatMessageRequest, ChatSummary } from "./types.js";
 
 describe("listening types", () => {
   it("accepts listening as a Skill", () => {
@@ -136,9 +137,19 @@ describe("daily review target types", () => {
     expect(DashboardResponse.safeParse({ ...base, session_size: 26 }).success).toBe(false);
   });
 
-  it("SettingsStatusResponse carries the daily target", () => {
+  it("SettingsStatusResponse carries the daily target and level", () => {
     expect(SettingsStatusResponse.safeParse({ ai_key_configured: true }).success).toBe(false);
-    expect(SettingsStatusResponse.safeParse({ ai_key_configured: true, daily_review_target: 30 }).success).toBe(true);
+    expect(SettingsStatusResponse.safeParse({ ai_key_configured: true, daily_review_target: 30 }).success).toBe(false);
+    expect(SettingsStatusResponse.safeParse({ ai_key_configured: true, daily_review_target: 30, jlpt_level: "N4" }).success).toBe(true);
+  });
+
+  it("UpdateSettingsRequest takes either field alone, or both, but not neither", () => {
+    expect(UpdateSettingsRequest.safeParse({ jlpt_level: "N3" }).success).toBe(true);
+    expect(UpdateSettingsRequest.safeParse({ daily_review_target: 40, jlpt_level: "N1" }).success).toBe(true);
+    expect(UpdateSettingsRequest.safeParse({}).success).toBe(false);
+    expect(UpdateSettingsRequest.safeParse({ jlpt_level: "N6" }).success).toBe(false);
+    expect(UpdateSettingsRequest.safeParse({ jlpt_level: "n3" }).success).toBe(false);
+    expect(UpdateSettingsRequest.safeParse({ jlpt_level: "N3", extra: 1 }).success).toBe(false);
   });
 
   it("UpdateSettingsRequest accepts multiples of 10 from 10 to 100", () => {
@@ -151,5 +162,42 @@ describe("daily review target types", () => {
     for (const n of [0, 5, 25, 105, 30.5]) {
       expect(UpdateSettingsRequest.safeParse({ daily_review_target: n }).success).toBe(false);
     }
+  });
+});
+
+describe("live chat types", () => {
+  it("every scenario in the list has a valid, unique id, and every id has a scenario", () => {
+    const ids = CHAT_SCENARIOS.map((s) => s.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ids) expect(ChatScenarioId.safeParse(id).success).toBe(true);
+    expect([...ids].sort()).toEqual([...ChatScenarioId.options].sort());
+  });
+
+  it("StartChatRequest takes a known scenario only", () => {
+    expect(StartChatRequest.safeParse({ scenario: "cafe" }).success).toBe(true);
+    expect(StartChatRequest.safeParse({ scenario: "moon" }).success).toBe(false);
+    expect(StartChatRequest.safeParse({}).success).toBe(false);
+  });
+
+  it("SendChatMessageRequest trims, and rejects empty or over-long text", () => {
+    expect(SendChatMessageRequest.parse({ text: "  こんにちは  " }).text).toBe("こんにちは");
+    expect(SendChatMessageRequest.safeParse({ text: "   " }).success).toBe(false);
+    const max = "あ".repeat(CHAT_LIMITS.max_message_chars);
+    expect(SendChatMessageRequest.safeParse({ text: max }).success).toBe(true);
+    expect(SendChatMessageRequest.safeParse({ text: max + "あ" }).success).toBe(false);
+  });
+
+  it("the streak threshold sits inside the message cap", () => {
+    expect(CHAT_LIMITS.min_learner_messages_for_streak).toBe(3);
+    expect(CHAT_LIMITS.min_learner_messages_for_streak).toBeLessThanOrEqual(CHAT_LIMITS.max_learner_messages);
+  });
+
+  it("ChatSummary requires a level from N5 to N1", () => {
+    const base = {
+      id: "00000000-0000-4000-8000-000000000001", scenario: "cafe", status: "active",
+      learner_message_count: 0, started_at: "2026-12-24T00:00:00Z", ended_at: null,
+    };
+    expect(ChatSummary.safeParse({ ...base, jlpt_level: "N2" }).success).toBe(true);
+    expect(ChatSummary.safeParse({ ...base, jlpt_level: "N0" }).success).toBe(false);
   });
 });

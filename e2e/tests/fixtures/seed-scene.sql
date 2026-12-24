@@ -3,7 +3,7 @@
 -- Coto Academy tag on two of them. No scene yet: the first visit to Today
 -- generates one (NIHONGO_FAKE_AI=1 supplies a canned scene).
 TRUNCATE TABLE reviews, review_state, items, sessions, kanji, tags, scenes, scene_attempts RESTART IDENTITY CASCADE;
-UPDATE app_settings SET daily_review_target = 30;
+UPDATE app_settings SET daily_review_target = 30, jlpt_level = 'N5';
 
 INSERT INTO items (skill, prompt, answer, source, external_id) VALUES
 ('vocab', '{"sentence_ruby":"猫","target":"猫","sentence_english":"cat"}',           '{"meaning":"cat","reading":"ねこ"}',             'seed', 'scene-01'),
