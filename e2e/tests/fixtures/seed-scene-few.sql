@@ -1,7 +1,7 @@
 -- Daily Scene (ASC-172): only three drilled words (box 3+), one short of a
 -- scene. Today must show "not enough practiced words" and never call the model.
 TRUNCATE TABLE reviews, review_state, items, sessions, kanji, tags, scenes, scene_attempts RESTART IDENTITY CASCADE;
-UPDATE app_settings SET daily_review_target = 30;
+UPDATE app_settings SET daily_review_target = 30, jlpt_level = 'N5';
 
 INSERT INTO items (skill, prompt, answer, source, external_id) VALUES
 ('vocab', '{"sentence_ruby":"猫","target":"猫","sentence_english":"cat"}',   '{"meaning":"cat","reading":"ねこ"}',   'seed', 'few-01'),

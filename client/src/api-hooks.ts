@@ -9,6 +9,8 @@ import type {
   GenerateSuccess,
   GenerationsResponse,
   SettingsStatusResponse,
+  UpdateSettingsResponse,
+  JlptLevel,
   DashboardResponse,
   StatsBySkillResponse,
   LibraryResponse,
@@ -138,10 +140,17 @@ export function fetchSettingsStatus(): Promise<SettingsStatusResponse> {
   return api<SettingsStatusResponse>("/api/settings/status");
 }
 
-export function updateDailyTarget(daily_review_target: number): Promise<{ daily_review_target: number }> {
-  return api<{ daily_review_target: number }>("/api/settings", {
+export function updateDailyTarget(daily_review_target: number): Promise<UpdateSettingsResponse> {
+  return api<UpdateSettingsResponse>("/api/settings", {
     method: "PATCH",
     body: JSON.stringify({ daily_review_target }),
+  });
+}
+
+export function updateJlptLevel(jlpt_level: JlptLevel): Promise<UpdateSettingsResponse> {
+  return api<UpdateSettingsResponse>("/api/settings", {
+    method: "PATCH",
+    body: JSON.stringify({ jlpt_level }),
   });
 }
 

@@ -46,6 +46,7 @@ statsRouter.get("/by-skill", async (_req, res) => {
             count(*) FILTER (WHERE r.result='missed')::text AS missed
        FROM reviews r JOIN items i ON i.id = r.item_id
       WHERE r.reviewed_at >= now() - interval '30 days'
+        AND r.chat_id IS NULL
       GROUP BY i.skill`,
   );
   const by_skill: Record<string, { box_counts: number[]; accuracy_30d: number | null }> = {};
@@ -71,7 +72,9 @@ statsRouter.get("/by-skill", async (_req, res) => {
 
 // GET /api/stats/overview?tz=… — aggregates for the Stats screen: streaks,
 // lifetime totals + accuracy, last-30-day review counts, and the lowest-
-// accuracy cards (≥3 reviews of signal). tz defaults to UTC.
+// accuracy cards (≥3 reviews of signal). tz defaults to UTC. Review rows a
+// live chat logged (chat_id set) are left out of totals, accuracy and the
+// daily chart; a finished chat shows up in the streak instead.
 statsRouter.get("/overview", async (req, res) => {
   const tz = typeof req.query.tz === "string" && req.query.tz.length > 0 ? req.query.tz : "UTC";
   if (!validateTz(tz)) {
@@ -84,7 +87,8 @@ statsRouter.get("/overview", async (req, res) => {
   const totalsRes = await pool.query<{ total: string; got: string }>(
     `SELECT count(*)::text AS total,
             count(*) FILTER (WHERE result = 'got_it')::text AS got
-       FROM reviews`,
+       FROM reviews
+      WHERE chat_id IS NULL`,
   );
   const total_reviewed = Number(totalsRes.rows[0]?.total ?? 0);
   const got = Number(totalsRes.rows[0]?.got ?? 0);
@@ -96,6 +100,7 @@ statsRouter.get("/overview", async (req, res) => {
     `SELECT to_char(date_trunc('day', reviewed_at AT TIME ZONE $1), 'YYYY-MM-DD') AS d,
             count(*)::text AS c
        FROM reviews
+      WHERE chat_id IS NULL
       GROUP BY d`,
     [tz],
   );

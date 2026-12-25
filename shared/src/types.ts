@@ -217,19 +217,37 @@ export type GenerationsResponse = z.infer<typeof GenerationsResponse>;
 
 // ----- API: settings status -----
 
+export const JlptLevel = z.enum(["N5", "N4", "N3", "N2", "N1"]);
+export type JlptLevel = z.infer<typeof JlptLevel>;
+
 export const SettingsStatusResponse = z.object({
   ai_key_configured: z.boolean(),
   daily_review_target: z.number().int(),
+  jlpt_level: JlptLevel,                  // "My level": caps a live chat's language
 });
 export type SettingsStatusResponse = z.infer<typeof SettingsStatusResponse>;
 
-// The daily review goal. Multiples of 10 only — the Settings stepper moves in
+// Each field is saved on its own: a PATCH carries one or both, and a field it
+// leaves out is untouched (saving the level never resets the daily target).
+// The daily review goal is multiples of 10 only — the Settings stepper moves in
 // tens, and allowing arbitrary values would let a hand-crafted request produce
 // a number the UI can never step back to.
-export const UpdateSettingsRequest = z.object({
-  daily_review_target: z.number().int().min(10).max(100).multipleOf(10),
-});
+export const UpdateSettingsRequest = z
+  .object({
+    daily_review_target: z.number().int().min(10).max(100).multipleOf(10).optional(),
+    jlpt_level: JlptLevel.optional(),
+  })
+  .strict()
+  .refine((b) => b.daily_review_target !== undefined || b.jlpt_level !== undefined, {
+    message: "nothing to update",
+  });
 export type UpdateSettingsRequest = z.infer<typeof UpdateSettingsRequest>;
+
+export const UpdateSettingsResponse = z.object({
+  daily_review_target: z.number().int(),
+  jlpt_level: JlptLevel,
+});
+export type UpdateSettingsResponse = z.infer<typeof UpdateSettingsResponse>;
 
 // ----- Per-skill prompt/answer shapes (parent spec) -----
 
@@ -640,9 +658,6 @@ export type LessonProgress = z.infer<typeof LessonProgress>;
 
 export const LessonKind = z.enum(["lesson", "assessment"]);
 export type LessonKind = z.infer<typeof LessonKind>;
-
-export const JlptLevel = z.enum(["N5", "N4", "N3", "N2", "N1"]);
-export type JlptLevel = z.infer<typeof JlptLevel>;
 
 // A grammar point from the JLPT catalog. Lessons are built around 1–3 of these.
 export const GrammarPoint = z.object({
@@ -1061,3 +1076,152 @@ export type SceneAttemptRequest = z.infer<typeof SceneAttemptRequest>;
 
 export const SceneAttemptResponse = z.object({ progress: SceneProgress });
 export type SceneAttemptResponse = z.infer<typeof SceneAttemptResponse>;
+
+// ----- Live chat (ASC-223) -----
+//
+// A short role-play conversation with Claude in one of a fixed list of
+// scenarios. The partner's Japanese is capped at the learner's saved level
+// (Settings → My level), copied onto the chat when it starts. A chat never
+// moves a card's Leitner box by itself; any review rows it logs carry
+// `reviews.chat_id` and stay out of the streak, milestones and stats.
+
+export const CHAT_LIMITS = {
+  // Learner turns per chat; the chat ends itself after the last one.
+  max_learner_messages: 20,
+  // Characters in one learner message (after trimming).
+  max_message_chars: 200,
+  // A finished chat counts toward the streak only with at least this many
+  // learner messages — opening a chat and tapping End isn't practice.
+  min_learner_messages_for_streak: 3,
+  // Deck cards a chat is built around.
+  max_target_cards: 5,
+  max_mistakes_per_message: 3,
+  max_study_areas: 3,
+} as const;
+
+export const ChatScenarioId = z.enum([
+  "cafe", "konbini", "directions", "restaurant", "classmate", "shopping", "doctor", "hotel",
+]);
+export type ChatScenarioId = z.infer<typeof ChatScenarioId>;
+
+export type ChatScenario = {
+  id: ChatScenarioId;
+  title: string;          // shown on the picker
+  description: string;    // one line under the title: what the learner is doing
+  partner: string;        // who Claude plays (for the prompt)
+};
+
+export const CHAT_SCENARIOS: readonly ChatScenario[] = [
+  { id: "cafe",       title: "At a café",           description: "Order a drink and something to eat.",          partner: "a barista at a small café" },
+  { id: "konbini",    title: "At the konbini",      description: "Buy a few things and answer the clerk.",       partner: "a convenience-store clerk" },
+  { id: "directions", title: "Asking directions",   description: "Find your way to the station.",                partner: "a friendly local on the street" },
+  { id: "restaurant", title: "At a restaurant",     description: "Get a table, order, and ask for the bill.",    partner: "a server at a family restaurant" },
+  { id: "classmate",  title: "Meeting a classmate", description: "Introduce yourself and make small talk.",      partner: "a new classmate at language school" },
+  { id: "shopping",   title: "Clothes shopping",    description: "Ask about sizes, colours and prices.",         partner: "a shop assistant in a clothing store" },
+  { id: "doctor",     title: "At the clinic",       description: "Explain how you feel and answer questions.",   partner: "a receptionist and doctor at a clinic" },
+  { id: "hotel",      title: "Hotel check-in",      description: "Check in and ask about the room.",             partner: "a hotel front-desk clerk" },
+];
+
+export const ChatStatus = z.enum(["active", "ended"]);
+export type ChatStatus = z.infer<typeof ChatStatus>;
+
+export const ChatRole = z.enum(["learner", "partner"]);
+export type ChatRole = z.infer<typeof ChatRole>;
+
+export const ChatMessage = z.object({
+  id: z.number().int(),
+  position: z.number().int().min(0),
+  role: ChatRole,
+  text: z.string(),
+  text_ruby: z.string().nullable(),       // partner replies: sanitized <ruby> markup
+  english: z.string().nullable(),         // partner replies: English gloss
+  created_at: z.string(),
+});
+export type ChatMessage = z.infer<typeof ChatMessage>;
+
+export const ChatMistakeKind = z.enum(["grammar", "particle", "conjugation", "vocab", "politeness", "other"]);
+export type ChatMistakeKind = z.infer<typeof ChatMistakeKind>;
+
+export const ChatMistake = z.object({
+  id: z.number().int(),
+  message_id: z.number().int(),
+  kind: ChatMistakeKind,
+  original: z.string(),
+  correction: z.string(),
+  explanation: z.string(),
+});
+export type ChatMistake = z.infer<typeof ChatMistake>;
+
+export const ChatCardOutcome = z.enum(["unused", "used", "misused"]);
+export type ChatCardOutcome = z.infer<typeof ChatCardOutcome>;
+
+export const ChatCardResult = z.object({
+  item_id: z.string().uuid(),
+  word: z.string(),
+  outcome: ChatCardOutcome,
+});
+export type ChatCardResult = z.infer<typeof ChatCardResult>;
+
+export const ChatStudyArea = z.object({
+  skill: Skill.nullable(),
+  title: z.string(),
+  detail: z.string(),
+});
+export type ChatStudyArea = z.infer<typeof ChatStudyArea>;
+
+export const ChatSummary = z.object({
+  id: z.string().uuid(),
+  scenario: ChatScenarioId,
+  jlpt_level: JlptLevel,
+  status: ChatStatus,
+  learner_message_count: z.number().int().min(0),
+  started_at: z.string(),
+  ended_at: z.string().nullable(),
+});
+export type ChatSummary = z.infer<typeof ChatSummary>;
+
+export const ChatView = z.object({
+  chat: ChatSummary,
+  messages: z.array(ChatMessage),
+  cards: z.array(ChatCardResult),
+  mistakes: z.array(ChatMistake),
+});
+export type ChatView = z.infer<typeof ChatView>;
+
+// GET /api/chat/active — the one active chat, if any.
+export const ActiveChatResponse = z.object({ chat: ChatView.nullable() });
+export type ActiveChatResponse = z.infer<typeof ActiveChatResponse>;
+
+// POST /api/chat — start a chat. 409 when one is already active.
+export const StartChatRequest = z.object({ scenario: ChatScenarioId }).strict();
+export type StartChatRequest = z.infer<typeof StartChatRequest>;
+
+export const StartChatResponse = z.object({ chat: ChatView });
+export type StartChatResponse = z.infer<typeof StartChatResponse>;
+
+// POST /api/chat/:id/messages — send one learner message, get the reply.
+export const SendChatMessageRequest = z.object({
+  text: z.string().trim().min(1).max(CHAT_LIMITS.max_message_chars),
+}).strict();
+export type SendChatMessageRequest = z.infer<typeof SendChatMessageRequest>;
+
+export const SendChatMessageResponse = z.object({
+  learner: ChatMessage,
+  reply: ChatMessage,
+  mistakes: z.array(ChatMistake).max(CHAT_LIMITS.max_mistakes_per_message),
+  cards: z.array(ChatCardResult),
+  // True when that was the last learner turn the chat allows.
+  at_limit: z.boolean(),
+});
+export type SendChatMessageResponse = z.infer<typeof SendChatMessageResponse>;
+
+// POST /api/chat/:id/end — End tapped. Idempotent: ending an ended chat
+// returns the same result.
+export const EndChatResponse = z.object({
+  chat: ChatSummary,
+  cards: z.array(ChatCardResult),
+  mistakes: z.array(ChatMistake),
+  study_areas: z.array(ChatStudyArea).max(CHAT_LIMITS.max_study_areas),
+  counts_for_streak: z.boolean(),
+});
+export type EndChatResponse = z.infer<typeof EndChatResponse>;

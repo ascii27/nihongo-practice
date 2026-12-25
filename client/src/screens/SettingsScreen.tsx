@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { auth } from "../auth";
-import { fetchGenerations, fetchSettingsStatus, updateDailyTarget } from "../api-hooks";
+import { fetchGenerations, fetchSettingsStatus, updateDailyTarget, updateJlptLevel } from "../api-hooks";
 import { IconChevron } from "../components/icons";
-import type { GenerationSummary } from "@nihongo/shared";
+import type { GenerationSummary, JlptLevel } from "@nihongo/shared";
+
+const LEVELS: JlptLevel[] = ["N5", "N4", "N3", "N2", "N1"];
 
 type Props = {
   onSignOut: () => void;
@@ -24,6 +26,11 @@ export function SettingsScreen({ onSignOut, onBack }: Props) {
   //    load can't stomp a step the learner already made.
   const targetSeq = useRef(0);
   const targetPending = useRef(0);
+  // My level: same optimistic save, with the same two guards.
+  const [level, setLevel] = useState<JlptLevel | null>(null);
+  const [levelError, setLevelError] = useState<string | null>(null);
+  const levelSeq = useRef(0);
+  const levelPending = useRef(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -32,6 +39,7 @@ export function SettingsScreen({ onSignOut, onBack }: Props) {
         if (cancelled) return;
         setKeyConfigured(status.ai_key_configured);
         if (targetPending.current === 0) setTarget(status.daily_review_target);
+        if (levelPending.current === 0) setLevel(status.jlpt_level);
         setGenerations(gens.generations);
       })
       .catch(() => { if (!cancelled) setKeyConfigured(false); });
@@ -63,6 +71,33 @@ export function SettingsScreen({ onSignOut, onBack }: Props) {
       .finally(() => { targetPending.current--; });
   }
 
+  function chooseLevel(next: JlptLevel) {
+    if (level === null || next === level) return;
+    const prevLevel = level;
+    const seq = ++levelSeq.current;
+    levelPending.current++;
+    setLevel(next);
+    setLevelError(null);
+    updateJlptLevel(next)
+      .catch(() => {
+        if (levelSeq.current !== seq) return;
+        setLevel(prevLevel);
+        setLevelError("Couldn't save — try again.");
+      })
+      .finally(() => { levelPending.current--; });
+  }
+
+  // Arrow keys move the choice, as in a native radio group.
+  function onLevelKey(e: React.KeyboardEvent, current: JlptLevel) {
+    const i = LEVELS.indexOf(current);
+    const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+    if (step === 0) return;
+    e.preventDefault();
+    const next = LEVELS[Math.min(LEVELS.length - 1, Math.max(0, i + step))]!;
+    chooseLevel(next);
+    (e.currentTarget.parentElement?.querySelector(`[data-level="${next}"]`) as HTMLElement | null)?.focus();
+  }
+
   return (
     <main className="screen screen--flush settings">
       <header className="topbar">
@@ -92,6 +127,31 @@ export function SettingsScreen({ onSignOut, onBack }: Props) {
       <div className="settings__section">
         <h2 className="settings__section-title">Practice</h2>
         <div className="settings__list">
+          <div className="settings__row settings__row--column">
+            <span className="settings__row-label" id="my-level-label">
+              My level
+              <span className="settings__row-hint">
+                The JLPT level a chat partner keeps to.
+              </span>
+              {levelError && <span className="settings__row-hint" role="alert">{levelError}</span>}
+            </span>
+            {level === null ? (
+              <span className="muted">Checking…</span>
+            ) : (
+              <div className="settings__segmented" role="radiogroup" aria-labelledby="my-level-label">
+                {LEVELS.map((l) => (
+                  <button
+                    key={l} type="button" role="radio" data-level={l}
+                    className="settings__segment"
+                    aria-checked={l === level}
+                    tabIndex={l === level ? 0 : -1}
+                    onClick={() => chooseLevel(l)}
+                    onKeyDown={(e) => onLevelKey(e, l)}
+                  >{l}</button>
+                ))}
+              </div>
+            )}
+          </div>
           <div className="settings__row settings__row--stacked">
             <span className="settings__row-label">
               Daily review target

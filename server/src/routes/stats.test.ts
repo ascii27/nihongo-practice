@@ -8,7 +8,7 @@ import { statsRouter } from "./stats.js";
 const PASSCODE = "test-passcode";
 const app = makeTestApp(PASSCODE, (a) => a.use("/api/stats", statsRouter));
 
-async function insertItemWithReview(reviewedAt: string): Promise<void> {
+async function insertItemWithReview(reviewedAt: string, chatId: string | null = null, result = "got_it"): Promise<void> {
   const item = await pool.query(
     `INSERT INTO items (skill, prompt, answer, source, external_id)
      VALUES ('vocab', $1, $2, 'seed', $3) RETURNING id`,
@@ -19,9 +19,9 @@ async function insertItemWithReview(reviewedAt: string): Promise<void> {
     ],
   );
   await pool.query(
-    `INSERT INTO reviews (item_id, reviewed_at, result, box_before, box_after)
-     VALUES ($1, $2, 'got_it', 1, 2)`,
-    [item.rows[0].id, reviewedAt],
+    `INSERT INTO reviews (item_id, reviewed_at, result, box_before, box_after, chat_id)
+     VALUES ($1, $2, $4, 1, 2, $3)`,
+    [item.rows[0].id, reviewedAt, chatId, result],
   );
 }
 
@@ -149,5 +149,33 @@ describe("GET /api/stats/overview", () => {
   it("rejects an invalid timezone", async () => {
     const res = await request(app).get("/api/stats/overview?tz=Not/AZone").set("X-Passcode", PASSCODE);
     expect(res.status).toBe(400);
+  });
+});
+
+describe("live chat review rows", () => {
+  async function endedChat(): Promise<string> {
+    const r = await pool.query(
+      `INSERT INTO chats (scenario, jlpt_level, status, ended_at) VALUES ('cafe', 'N5', 'ended', now()) RETURNING id`,
+    );
+    return r.rows[0].id;
+  }
+
+  it("don't change totals, accuracy, the daily chart or the streak", async () => {
+    const now = new Date().toISOString();
+    await insertItemWithReview(now);                       // one real review, got it
+    const chatId = await endedChat();                      // no messages: doesn't count itself
+    await insertItemWithReview(now, chatId, "missed");
+    await insertItemWithReview(new Date(Date.now() - 86400000).toISOString(), chatId, "missed");
+
+    const res = await request(app).get("/api/stats/overview?tz=UTC").set("X-Passcode", PASSCODE);
+    expect(res.body.total_reviewed).toBe(1);
+    expect(res.body.overall_accuracy).toBeCloseTo(1.0, 5);
+    expect(res.body.daily_reviews[29]).toBe(1);
+    expect(res.body.daily_reviews[28]).toBe(0);
+    expect(res.body.streak_days).toBe(1);
+    expect(res.body.longest_streak).toBe(1);
+
+    const bySkill = await request(app).get("/api/stats/by-skill").set("X-Passcode", PASSCODE);
+    expect(bySkill.body.by_skill.vocab.accuracy_30d).toBeCloseTo(1.0, 5);
   });
 });

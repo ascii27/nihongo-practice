@@ -603,6 +603,24 @@
   font-size: 12px; color: var(--fg-tertiary);
   margin-top: 2px;
 }
+/* "My level" — five-way segmented control under its label. */
+.settings__row--column { flex-direction: column; align-items: stretch; }
+.settings__segmented {
+  display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px;
+  padding: 3px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.settings__segment {
+  min-height: 44px;
+  background: none; border: none; border-radius: calc(var(--radius-sm) - 2px);
+  font-family: var(--font-display); font-size: 16px; font-weight: 600;
+  letter-spacing: -0.01em; color: var(--fg-secondary); cursor: pointer;
+}
+.settings__segment:not(:disabled):hover { color: var(--fg); }
+.settings__segment[aria-checked="true"] { background: var(--accent); color: var(--accent-fg); }
+.settings__segment:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .settings__row--stacked { align-items: flex-start; }
 .settings__row--stacked .settings__row-label { padding-top: 4px; }
 
