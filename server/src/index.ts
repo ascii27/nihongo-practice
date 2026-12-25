@@ -22,6 +22,7 @@ import { grammarPointsRouter } from "./routes/grammar-points.js";
 import { kanjiRouter } from "./routes/kanji.js";
 import { tagsRouter } from "./routes/tags.js";
 import { sceneRouter } from "./routes/scene.js";
+import { chatRouter } from "./routes/chat.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const clientDist = path.resolve(__dirname, "../../client/dist");
@@ -53,6 +54,7 @@ export function createApp() {
   app.use("/api/kanji", kanjiRouter);
   app.use("/api/tags", tagsRouter);
   app.use("/api/scene", sceneRouter);
+  app.use("/api/chat", chatRouter);
 
   if (env.NODE_ENV === "production") {
     app.use(express.static(clientDist));
