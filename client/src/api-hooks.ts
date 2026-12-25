@@ -306,3 +306,44 @@ export function retryScene(id: string): Promise<SceneTodayResponse> {
 export function submitSceneAttempt(id: string, body: SceneAttemptRequest): Promise<SceneAttemptResponse> {
   return api<SceneAttemptResponse>(`/api/scene/${id}/attempt`, { method: "POST", body: JSON.stringify(body) });
 }
+
+// ----- Live chat (ASC-226) -----
+import type {
+  ChatHomeResponse, ChatViewResponse, StartChatResponse, ChatScenarioId, SendChatMessageResponse,
+  ChatHintResponse, ChatTranslateResponse, EndChatResponse, AnalyzeChatResponse, StudyAreaActionResponse,
+  AddChatWordResponse,
+} from "@nihongo/shared";
+
+export function fetchChatHome(): Promise<ChatHomeResponse> {
+  return api<ChatHomeResponse>("/api/chat/home");
+}
+export function fetchChat(id: string): Promise<ChatViewResponse> {
+  return api<ChatViewResponse>(`/api/chat/${id}`);
+}
+export function startChat(scenario: ChatScenarioId): Promise<StartChatResponse> {
+  return api<StartChatResponse>("/api/chat", { method: "POST", body: JSON.stringify({ scenario }) });
+}
+// `client_id` is stable per message: resending it never stores it twice.
+export function sendChatMessage(id: string, text: string, client_id: string): Promise<SendChatMessageResponse> {
+  return api<SendChatMessageResponse>(`/api/chat/${id}/messages`, {
+    method: "POST", body: JSON.stringify({ text, client_id }),
+  });
+}
+export function fetchChatHint(id: string): Promise<ChatHintResponse> {
+  return api<ChatHintResponse>(`/api/chat/${id}/hint`, { method: "POST" });
+}
+export function translateChatLine(id: string, messageId: number): Promise<ChatTranslateResponse> {
+  return api<ChatTranslateResponse>(`/api/chat/${id}/messages/${messageId}/translate`, { method: "POST" });
+}
+export function endChat(id: string): Promise<EndChatResponse> {
+  return api<EndChatResponse>(`/api/chat/${id}/end`, { method: "POST" });
+}
+export function retryChatAnalysis(id: string): Promise<AnalyzeChatResponse> {
+  return api<AnalyzeChatResponse>(`/api/chat/${id}/analyze`, { method: "POST" });
+}
+export function actOnChatStudyArea(id: string, position: number, action: "card" | "lesson" | "dismiss"): Promise<StudyAreaActionResponse> {
+  return api<StudyAreaActionResponse>(`/api/chat/${id}/study-areas/${position}/${action}`, { method: "POST" });
+}
+export function addChatWord(id: string, index: number): Promise<AddChatWordResponse> {
+  return api<AddChatWordResponse>(`/api/chat/${id}/words/${index}`, { method: "POST" });
+}

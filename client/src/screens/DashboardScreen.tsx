@@ -7,6 +7,8 @@ import { focusLabel } from "../lib/focus";
 import { FocusPickers } from "../components/FocusPickers";
 import { QuickAddForm, isQuickKind } from "../components/QuickAddForm";
 import { SceneRow } from "../components/SceneRow";
+import { ChatRow } from "../components/ChatRow";
+import type { ChatPage } from "./ChatScreen";
 import { IconChevron, IconCycle, IconDaily, IconStudy } from "../components/icons";
 import { loadHeroTab, saveHeroTab, type HeroTab, type PracticeKind } from "../lib/practice";
 import type { TodayTarget } from "../lib/today";
@@ -20,6 +22,7 @@ type Props = {
   onStartLesson: (id: string) => void;
   onOpenLessons: () => void;
   onOpenScene: () => void;                   // today's Daily Scene
+  onOpenChat: (page: ChatPage) => void;      // live chat: setup, or resume
   onTagsChanged: () => void;                 // a tagged add changes the tag's count
   // A hand-off from Library: scroll to that hero, and for "add" preset the
   // card type (vocab, kanji or grammar) and the tag from what Library showed.
@@ -27,7 +30,7 @@ type Props = {
 };
 
 export function DashboardScreen({
-  focus, tags, onFocusChange, onPractice, onOpenSettings, onStartLesson, onOpenLessons, onOpenScene, onTagsChanged, target,
+  focus, tags, onFocusChange, onPractice, onOpenSettings, onStartLesson, onOpenLessons, onOpenScene, onOpenChat, onTagsChanged, target,
 }: Props) {
   const [data, setData] = useState<DashboardResponse | null>(null);
   const [today, setToday] = useState<TodayLessonResponse | null>(null);
@@ -295,6 +298,8 @@ export function DashboardScreen({
 
       {/* Today's scene: a short real-life scene built from drilled words. */}
       <SceneRow onOpen={onOpenScene} />
+      {/* Live chat: start one, resume the one in progress, or done today. */}
+      <ChatRow onOpenSetup={() => onOpenChat({ kind: "setup" })} onResume={(id) => onOpenChat({ kind: "chat", id })} />
 
       {/* The second of Today's two jobs: putting new cards in. Library's skill
           view lands here with the generator preset to that skill. */}

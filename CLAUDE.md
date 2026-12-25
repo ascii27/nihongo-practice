@@ -129,7 +129,12 @@ is committed before the partner is asked, and a reply is stored only if the chat
 active and nothing came after it, so retries never duplicate and late replies are dropped.
 The judge reads the whole transcript once at the end; every verdict must quote a learner
 message (width/spacing-insensitive) or it is dropped. Model calls go through the `chatAi`
-object so tests can stub them.
+object so tests can stub them. The client (ASC-226) is `screens/ChatScreen.tsx` (setup →
+`ChatConversation` → `ChatAnalysis`) plus Today's `components/ChatRow.tsx`; learner messages
+carry their `client_id` so Retry, even after a reload, resends the same message. Enter never
+sends while an IME is composing (kanji conversion). e2e fixtures `seed-chat`/`seed-chat-long`
+hold an analysed chat; any new fixture must TRUNCATE `chats` too, or a finished chat leaks
+into the streak.
 
 **Chat analysis** (`services/chat-analysis.ts`, `chat-study.ts`): End starts the judge in
 the background (an empty chat is discarded instead); `POST /api/chat/:id/analyze` retries a

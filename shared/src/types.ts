@@ -1119,7 +1119,7 @@ export const CHAT_LIMITS = {
 export const FROM_CHAT_TAG = "From chat";
 
 export const ChatScenarioId = z.enum([
-  "cafe", "konbini", "directions", "restaurant", "classmate", "shopping", "doctor", "hotel",
+  "cafe", "konbini", "directions", "restaurant", "classmate", "shopping", "doctor", "hotel", "free",
 ]);
 export type ChatScenarioId = z.infer<typeof ChatScenarioId>;
 
@@ -1139,7 +1139,12 @@ export const CHAT_SCENARIOS: readonly ChatScenario[] = [
   { id: "shopping",   title: "Clothes shopping",    description: "Ask about sizes, colours and prices.",         partner: "a shop assistant in a clothing store" },
   { id: "doctor",     title: "At the clinic",       description: "Explain how you feel and answer questions.",   partner: "a receptionist and doctor at a clinic" },
   { id: "hotel",      title: "Hotel check-in",      description: "Check in and ask about the room.",             partner: "a hotel front-desk clerk" },
+  // "Just chat" on the setup screen (ASC-226): no scene, just conversation.
+  { id: "free",       title: "Just chat",           description: "Talk about your day, your plans, anything.",   partner: "a friendly Japanese friend having a relaxed chat" },
 ];
+
+// The scenarios "Surprise me" picks from: every scene except "Just chat".
+export const CHAT_SURPRISE_IDS: readonly ChatScenarioId[] = CHAT_SCENARIOS.filter((s) => s.id !== "free").map((s) => s.id);
 
 export const ChatStatus = z.enum(["active", "ended"]);
 export type ChatStatus = z.infer<typeof ChatStatus>;
@@ -1154,6 +1159,9 @@ export const ChatMessage = z.object({
   text: z.string(),
   text_ruby: z.string().nullable(),       // partner replies: sanitized <ruby> markup
   english: z.string().nullable(),         // partner replies: English gloss
+  // Learner messages: the client_id it was sent with, so a message whose
+  // reply failed can be resent (after a reload too) without storing it twice.
+  client_id: z.string().nullable(),
   created_at: z.string(),
 });
 export type ChatMessage = z.infer<typeof ChatMessage>;

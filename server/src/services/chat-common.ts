@@ -109,7 +109,7 @@ export function toSummary(c: ChatRow): ChatSummary {
 export function toMessage(m: MessageRow): ChatMessage {
   return {
     id: Number(m.id), position: m.position, role: m.role, text: m.text,
-    text_ruby: m.text_ruby, english: m.english, created_at: m.created_at.toISOString(),
+    text_ruby: m.text_ruby, english: m.english, client_id: m.client_id ?? null, created_at: m.created_at.toISOString(),
   };
 }
 
