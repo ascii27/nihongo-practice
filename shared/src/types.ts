@@ -1236,12 +1236,13 @@ export type ChatViewResponse = z.infer<typeof ChatViewResponse>;
 
 // POST /api/chat/:id/messages — send one learner message, get the reply.
 // The learner message is stored before the partner is asked, so a failed reply
-// (502 REPLY_FAILED) keeps it. Resending — the same `client_id`, or the same
-// text while the last message is still unanswered — reuses the stored message.
-// A reply that arrives after the chat ended is dropped (409 CHAT_ENDED).
+// (502 REPLY_FAILED) keeps it. `client_id` is the client's stable id for the
+// message: resending it reuses the stored message, and returns the stored
+// reply if one already arrived. A reply that arrives after the chat ended is
+// dropped (409 CHAT_ENDED).
 export const SendChatMessageRequest = z.object({
   text: z.string().trim().min(1).max(CHAT_LIMITS.max_message_chars),
-  client_id: z.string().uuid().optional(),
+  client_id: z.string().uuid(),
 }).strict();
 export type SendChatMessageRequest = z.infer<typeof SendChatMessageRequest>;
 
@@ -1254,7 +1255,9 @@ export const SendChatMessageResponse = z.object({
 });
 export type SendChatMessageResponse = z.infer<typeof SendChatMessageResponse>;
 
-// POST /api/chat/:id/hint — two replies the learner could send next.
+// POST /api/chat/:id/hint — two replies the learner could send next. One hint
+// per point in the conversation: asking again before anything new is said
+// returns the same suggestions without another model call.
 export const ChatHintSuggestion = z.object({
   text: z.string(),
   text_ruby: z.string(),
@@ -1323,7 +1326,8 @@ export const ChatJudgeOutput = z.object({
 export type ChatJudgeOutput = z.infer<typeof ChatJudgeOutput>;
 
 // POST /api/chat/:id/end — End tapped. Idempotent: ending an ended chat
-// returns the same result.
+// returns the same result. (ASC-224 closes the chat; the judge's results —
+// card outcomes, mistakes, study areas — are filled in by a later ticket.)
 export const EndChatResponse = z.object({
   chat: ChatSummary,
   cards: z.array(ChatCardResult),

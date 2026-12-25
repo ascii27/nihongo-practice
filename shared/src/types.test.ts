@@ -181,11 +181,11 @@ describe("live chat types", () => {
   });
 
   it("SendChatMessageRequest trims, and rejects empty or over-long text", () => {
-    expect(SendChatMessageRequest.parse({ text: "  こんにちは  " }).text).toBe("こんにちは");
-    expect(SendChatMessageRequest.safeParse({ text: "   " }).success).toBe(false);
+    expect(SendChatMessageRequest.parse({ text: "  こんにちは  ", client_id: "00000000-0000-4000-8000-000000000001" }).text).toBe("こんにちは");
+    expect(SendChatMessageRequest.safeParse({ text: "   ", client_id: "00000000-0000-4000-8000-000000000001" }).success).toBe(false);
     const max = "あ".repeat(CHAT_LIMITS.max_message_chars);
-    expect(SendChatMessageRequest.safeParse({ text: max }).success).toBe(true);
-    expect(SendChatMessageRequest.safeParse({ text: max + "あ" }).success).toBe(false);
+    expect(SendChatMessageRequest.safeParse({ text: max, client_id: "00000000-0000-4000-8000-000000000001" }).success).toBe(true);
+    expect(SendChatMessageRequest.safeParse({ text: max + "あ", client_id: "00000000-0000-4000-8000-000000000001" }).success).toBe(false);
   });
 
   it("the streak threshold sits inside the message cap", () => {
@@ -204,9 +204,10 @@ describe("live chat types", () => {
 });
 
 describe("live chat 2 schemas", () => {
-  it("SendChatMessageRequest takes an optional uuid client_id", () => {
+  it("SendChatMessageRequest requires a uuid client_id", () => {
     expect(SendChatMessageRequest.safeParse({ text: "はい", client_id: "00000000-0000-4000-8000-000000000001" }).success).toBe(true);
     expect(SendChatMessageRequest.safeParse({ text: "はい", client_id: "x" }).success).toBe(false);
+    expect(SendChatMessageRequest.safeParse({ text: "はい" }).success).toBe(false);
   });
 
   it("target limits match the ticket", () => {

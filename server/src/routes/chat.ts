@@ -2,7 +2,7 @@ import { Router, type Response } from "express";
 import { z } from "zod";
 import { SendChatMessageRequest, StartChatRequest } from "@nihongo/shared";
 import {
-  getActiveChat, getChatHome, getChatView, getHint, sendMessage, startChat, translateMessage,
+  endChat, getActiveChat, getChatHome, getChatView, getHint, sendMessage, startChat, translateMessage,
   type ChatError,
 } from "../services/chat.js";
 
@@ -73,4 +73,12 @@ chatRouter.post("/:id/messages/:messageId/translate", async (req, res) => {
   const r = await translateMessage(req.params.id, mid.data);
   if (!r.ok) return fail(res, r);
   res.json({ message_id: r.message_id, english: r.english });
+});
+
+chatRouter.post("/:id/end", async (req, res) => {
+  if (!ChatId.safeParse(req.params.id).success) return notFound(res);
+  const r = await endChat(req.params.id);
+  if (!r.ok) return fail(res, r);
+  const { ok: _ok, ...body } = r;
+  res.json(body);
 });

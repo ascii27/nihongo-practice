@@ -15,6 +15,9 @@ const api = {
   get: (p: string) => request(app).get(`/api/chat${p}`).set("X-Passcode", PASSCODE),
   post: (p: string, body: object = {}) => request(app).post(`/api/chat${p}`).set("X-Passcode", PASSCODE).send(body),
 };
+// A send with a fresh client_id unless one is given.
+const send = (chatId: string, body: { text: string; client_id?: string }) =>
+  api.post(`/${chatId}/messages`, { client_id: randomUUID(), ...body });
 
 async function card(skill: "vocab" | "grammar", word: string, opts: { due?: boolean; reviews?: number; tag?: string } = {}): Promise<string> {
   const prompt = skill === "vocab"
@@ -203,7 +206,7 @@ describe("GET /api/chat/:id and /active", () => {
 describe("POST /api/chat/:id/messages", () => {
   it("stores the message and the reply", async () => {
     const chat = await start();
-    const res = await api.post(`/${chat.chat.id}/messages`, { text: "  コーヒーをください。 " });
+    const res = await send(chat.chat.id, { text: "  コーヒーをください。 " });
     expect(res.status).toBe(200);
     expect(res.body.learner).toMatchObject({ position: 1, role: "learner", text: "コーヒーをください。" });
     expect(res.body.reply).toMatchObject({ position: 2, role: "partner", text: FAKE_REPLY });
@@ -214,7 +217,7 @@ describe("POST /api/chat/:id/messages", () => {
   it("passes the transcript to the partner", async () => {
     const chat = await start();
     const spy = vi.spyOn(chatAi, "reply");
-    await api.post(`/${chat.chat.id}/messages`, { text: "こんにちは" });
+    await send(chat.chat.id, { text: "こんにちは" });
     expect(spy.mock.calls[0]![0].turns).toEqual([
       { role: "partner", text: FAKE_OPENING }, { role: "learner", text: "こんにちは" },
     ]);
@@ -224,14 +227,15 @@ describe("POST /api/chat/:id/messages", () => {
     const chat = await start();
     const id = chat.chat.id;
     vi.spyOn(chatAi, "reply").mockRejectedValueOnce(new Error("overloaded"));
-    const failed = await api.post(`/${id}/messages`, { text: "コーヒーをください。" });
+    const client_id = randomUUID();
+    const failed = await send(id, { text: "コーヒーをください。", client_id });
     expect(failed.status).toBe(502);
     expect(failed.body).toMatchObject({ code: "REPLY_FAILED", learner: { position: 1, text: "コーヒーをください。" } });
     const view = (await api.get(`/${id}`)).body.chat;
     expect(view.messages.map((m: { role: string }) => m.role)).toEqual(["partner", "learner"]);
     expect(view.awaiting_reply).toBe(true);
 
-    const again = await api.post(`/${id}/messages`, { text: "コーヒーをください。" });
+    const again = await send(id, { text: "コーヒーをください。", client_id });
     expect(again.status).toBe(200);
     expect(again.body.learner.id).toBe(failed.body.learner.id);
     expect(again.body.reply.position).toBe(2);
@@ -241,16 +245,16 @@ describe("POST /api/chat/:id/messages", () => {
   it("resending with the same client_id after a lost response returns the stored reply", async () => {
     const chat = await start();
     const client_id = randomUUID();
-    const first = await api.post(`/${chat.chat.id}/messages`, { text: "はい", client_id });
+    const first = await send(chat.chat.id, { text: "はい", client_id });
     const spy = vi.spyOn(chatAi, "reply");
-    const again = await api.post(`/${chat.chat.id}/messages`, { text: "はい", client_id });
+    const again = await send(chat.chat.id, { text: "はい", client_id });
     expect(again.status).toBe(200);
     expect(again.body.learner.id).toBe(first.body.learner.id);
     expect(again.body.reply.id).toBe(first.body.reply.id);
     expect(spy).not.toHaveBeenCalled();
     expect(await count(`SELECT count(*)::int AS n FROM chat_messages`)).toBe(3);
     // The same words with a new client_id are a new message.
-    const third = await api.post(`/${chat.chat.id}/messages`, { text: "はい", client_id: randomUUID() });
+    const third = await send(chat.chat.id, { text: "はい", client_id: randomUUID() });
     expect(third.body.learner.position).toBe(3);
   });
 
@@ -258,8 +262,8 @@ describe("POST /api/chat/:id/messages", () => {
     const chat = await start();
     const client_id = randomUUID();
     const [a, b] = await Promise.all([
-      api.post(`/${chat.chat.id}/messages`, { text: "はい", client_id }),
-      api.post(`/${chat.chat.id}/messages`, { text: "はい", client_id }),
+      send(chat.chat.id, { text: "はい", client_id }),
+      send(chat.chat.id, { text: "はい", client_id }),
     ]);
     expect([a.status, b.status]).toEqual([200, 200]);
     expect(a.body.reply.id).toBe(b.body.reply.id);
@@ -273,7 +277,7 @@ describe("POST /api/chat/:id/messages", () => {
       await pool.query(`UPDATE chats SET status = 'ended', ended_at = now() WHERE id = $1`, [id]);
       return { reply: "遅い返事です。", usage: { input_tokens: 5, output_tokens: 5 } };
     });
-    const res = await api.post(`/${id}/messages`, { text: "すみません" });
+    const res = await send(id, { text: "すみません" });
     expect(res.status).toBe(409);
     expect(res.body.code).toBe("CHAT_ENDED");
     const texts = (await pool.query(`SELECT text FROM chat_messages ORDER BY position`)).rows.map((r) => r.text);
@@ -285,7 +289,7 @@ describe("POST /api/chat/:id/messages", () => {
   it("refuses messages to an ended chat", async () => {
     const chat = await start();
     await pool.query(`UPDATE chats SET status = 'ended', ended_at = now()`);
-    const res = await api.post(`/${chat.chat.id}/messages`, { text: "まだ？" });
+    const res = await send(chat.chat.id, { text: "まだ？" });
     expect(res.status).toBe(409);
     expect(res.body.code).toBe("CHAT_ENDED");
     expect(await count(`SELECT count(*)::int AS n FROM chat_messages WHERE role = 'learner'`)).toBe(0);
@@ -301,11 +305,11 @@ describe("POST /api/chat/:id/messages", () => {
         `INSERT INTO chat_messages (chat_id, position, role, text) VALUES ($1, $2, 'learner', 'はい'), ($1, $3, 'partner', 'ええ')`,
         [id, 1 + i * 2, 2 + i * 2]);
     }
-    const last = await api.post(`/${id}/messages`, { text: "ありがとう" });
+    const last = await send(id, { text: "ありがとう" });
     expect(last.status).toBe(200);
     expect(last.body.at_limit).toBe(true);
     expect(last.body.reply.text).toBe(FAKE_CLOSING);
-    const over = await api.post(`/${id}/messages`, { text: "もう一つ" });
+    const over = await send(id, { text: "もう一つ" });
     expect(over.status).toBe(409);
     expect(over.body.code).toBe("CHAT_LIMIT");
     expect((await api.get(`/${id}`)).body.chat.learner_messages_left).toBe(0);
@@ -314,7 +318,7 @@ describe("POST /api/chat/:id/messages", () => {
   it("works when the chat started without an opening line", async () => {
     vi.spyOn(chatAi, "reply").mockRejectedValueOnce(new Error("down"));
     const chat = await start();
-    const res = await api.post(`/${chat.chat.id}/messages`, { text: "こんにちは" });
+    const res = await send(chat.chat.id, { text: "こんにちは" });
     expect(res.status).toBe(200);
     expect(res.body.learner.position).toBe(0);
     expect(res.body.reply.position).toBe(1);
@@ -322,9 +326,9 @@ describe("POST /api/chat/:id/messages", () => {
 
   it("validates the body and the id", async () => {
     const chat = await start();
-    expect((await api.post(`/${chat.chat.id}/messages`, { text: "   " })).status).toBe(400);
-    expect((await api.post(`/${chat.chat.id}/messages`, { text: "あ".repeat(201) })).status).toBe(400);
-    expect((await api.post(`/${randomUUID()}/messages`, { text: "はい" })).status).toBe(404);
+    expect((await send(chat.chat.id, { text: "   " })).status).toBe(400);
+    expect((await send(chat.chat.id, { text: "あ".repeat(201) })).status).toBe(400);
+    expect((await send(randomUUID(), { text: "はい" })).status).toBe(404);
   });
 });
 
@@ -366,5 +370,82 @@ describe("hint and translate", () => {
     const res = await api.post(`/${other.chat.id}/messages/${chat.messages[0].id}/translate`);
     expect(res.status).toBe(404);
     expect(res.body.code).toBe("MESSAGE_NOT_FOUND");
+  });
+});
+
+describe("review fixes", () => {
+  it("End closes the chat, is idempotent, and lets a new chat start", async () => {
+    const chat = await start();
+    const id = chat.chat.id;
+    for (const t of ["はい", "コーヒー", "ありがとう"]) await send(id, { text: t });
+    const a = await api.post(`/${id}/end`);
+    expect(a.status).toBe(200);
+    expect(a.body.chat.status).toBe("ended");
+    expect(a.body.counts_for_streak).toBe(true);
+    expect(a.body.study_areas).toEqual([]);
+    const b = await api.post(`/${id}/end`);
+    expect(b.body.chat.ended_at).toBe(a.body.chat.ended_at);
+    expect((await api.post("/", { scenario: "hotel" })).status).toBe(201);
+    expect((await api.post(`/${randomUUID()}/end`)).status).toBe(404);
+  });
+
+  it("a chat that hit the cap can be ended and replaced", async () => {
+    const chat = await start();
+    const id = chat.chat.id;
+    for (let i = 0; i < CHAT_LIMITS.max_learner_messages; i++) {
+      await pool.query(`INSERT INTO chat_messages (chat_id, position, role, text) VALUES ($1, $2, 'learner', 'はい')`, [id, i + 1]);
+    }
+    expect((await send(id, { text: "もう一つ" })).body.code).toBe("CHAT_LIMIT");
+    expect((await api.post(`/${id}/end`)).status).toBe(200);
+    expect((await api.post("/", { scenario: "cafe" })).status).toBe(201);
+  });
+
+  it("End with too few messages doesn't count for the streak", async () => {
+    const chat = await start();
+    expect((await api.post(`/${chat.chat.id}/end`)).body.counts_for_streak).toBe(false);
+  });
+
+  it("send requires a client_id", async () => {
+    const chat = await start();
+    const res = await api.post(`/${chat.chat.id}/messages`, { text: "はい" });
+    expect(res.status).toBe(400);
+  });
+
+  it("concurrent resends of an unanswered message make one model call", async () => {
+    const chat = await start();
+    const id = chat.chat.id;
+    const client_id = randomUUID();
+    vi.spyOn(chatAi, "reply").mockRejectedValueOnce(new Error("down"));
+    expect((await send(id, { text: "はい", client_id })).status).toBe(502);
+    const spy = vi.spyOn(chatAi, "reply");
+    const [a, b, c] = await Promise.all([send(id, { text: "はい", client_id }), send(id, { text: "はい", client_id }), send(id, { text: "はい", client_id })]);
+    expect([a.status, b.status, c.status]).toEqual([200, 200, 200]);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(new Set([a.body.reply.id, b.body.reply.id, c.body.reply.id]).size).toBe(1);
+    expect(await count(`SELECT count(*)::int AS n FROM chat_messages`)).toBe(3);
+  });
+
+  it("asking for a hint again at the same point reuses it; concurrent asks share one call", async () => {
+    const chat = await start();
+    const id = chat.chat.id;
+    const spy = vi.spyOn(chatAi, "hint");
+    const [a, b] = await Promise.all([api.post(`/${id}/hint`), api.post(`/${id}/hint`)]);
+    const c = await api.post(`/${id}/hint`);
+    expect([a.status, b.status, c.status]).toEqual([200, 200, 200]);
+    expect(c.body).toEqual(a.body);
+    expect(spy).toHaveBeenCalledTimes(1);
+    await send(id, { text: "はい" });
+    await api.post(`/${id}/hint`);
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+
+  it("failure logs carry no model or learner text", async () => {
+    const chat = await start();
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(chatAi, "reply").mockRejectedValueOnce(new SyntaxError("Unexpected token in JSON at 'わたしのひみつ'"));
+    await send(chat.chat.id, { text: "わたしのひみつ" });
+    const logged = JSON.stringify(log.mock.calls);
+    expect(logged).not.toContain("ひみつ");
+    expect(logged).toContain("SyntaxError");
   });
 });

@@ -2,8 +2,9 @@ import type { PoolClient } from "pg";
 import { pool } from "../db/pool.js";
 import {
   CHAT_LIMITS, CHAT_SCENARIOS, ChatScenarioId, JlptLevel, sanitizeRuby,
-  type ChatCardResult, type ChatHintResponse, type ChatHomeResponse, type ChatMessage, type ChatMistake,
-  type ChatSummary, type ChatTranslateResponse, type ChatView, type SendChatMessageResponse,
+  type ChatCardResult, type ChatHintResponse, type ChatHintSuggestion, type ChatHomeResponse, type ChatMessage,
+  type ChatMistake, type ChatStudyArea, type ChatSummary, type ChatTranslateResponse, type ChatView,
+  type EndChatResponse, type SendChatMessageResponse,
 } from "@nihongo/shared";
 import {
   computeCost, generateChatHint, generateChatTranslation, generatePartnerReply, toRubyHtml,
@@ -12,13 +13,17 @@ import {
 import { chooseChatTargets } from "./chat-targets.js";
 
 // Live chat (ASC-224): start a chat, view it, send a message and get the
-// partner's reply, ask for a hint, translate a line. The judge (gen
-// chat-judge.ts) isn't wired in here yet; ending a chat comes with it.
+// partner's reply, ask for a hint, translate a line, end it. The judge (gen
+// chat-judge.ts) isn't wired in yet: End closes the chat, and the judge's
+// results are added by a later ticket.
 //
 // Ordering rules that make the chat safe to retry:
 // - The learner's message is committed before the partner is asked, so a
-//   failed reply keeps it. Resending (same client_id, or the same text while
-//   the last message is still unanswered) reuses that row.
+//   failed reply keeps it. Resending the same client_id reuses that row, and
+//   returns the stored reply if there is one.
+// - One model call per thing at a time: concurrent requests for the same
+//   reply, hint or translation share one in-flight call (the app runs as a
+//   single process). Hints are cached per point in the conversation.
 // - The reply is stored only if, under the chat's row lock, the chat is
 //   still active and the learner message is still the last one. A reply that
 //   arrives after the chat ended is dropped; a duplicate request returns the
@@ -60,6 +65,25 @@ type MessageRow = {
 };
 
 type Db = Pick<PoolClient, "query">;
+
+// In-flight model work, keyed by what it produces. A second request for the
+// same key waits for the first instead of paying for another call.
+const inflight = new Map<string, Promise<unknown>>();
+function once<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const running = inflight.get(key) as Promise<T> | undefined;
+  if (running) return running;
+  const p = fn().finally(() => inflight.delete(key));
+  inflight.set(key, p);
+  return p;
+}
+
+// Never logs the error's message: a parse error can quote the model's output,
+// which can echo the learner's words.
+function logFailure(what: string, chatId: string, e: unknown): void {
+  const name = e instanceof Error ? e.name : typeof e;
+  const status = (e as { status?: unknown } | null)?.status;
+  console.error(`chat ${what} failed`, { chat_id: chatId, error: name, ...(typeof status === "number" ? { status } : {}) });
+}
 
 const CHAT_COLS = `c.id, c.scenario, c.jlpt_level, c.status, c.targets, c.started_at, c.ended_at,
   (SELECT count(*)::int FROM chat_messages m WHERE m.chat_id = c.id AND m.role = 'learner') AS learner_message_count`;
@@ -262,42 +286,34 @@ export async function startChat(scenario: ChatScenarioId, now: Date = new Date()
     await storeReply(chatId, -1, gen.reply, gen.usage);
   } catch (e) {
     await addUsage(chatId, usageOf(e));
-    console.error("chat opening failed", chatId, e instanceof Error ? e.message : e);
+    logFailure("opening", chatId, e);
   }
   return { ok: true, chat: await buildView((await loadChat(chatId))!) };
 }
 
-const sameText = (a: string, b: string) => a.normalize("NFKC").trim() === b.normalize("NFKC").trim();
-
 export async function sendMessage(
-  chatId: string, input: { text: string; client_id?: string },
+  chatId: string, input: { text: string; client_id: string },
 ): Promise<Result<SendChatMessageResponse>> {
   // 1. Store the learner's message (or find the one being resent).
   const stored = await withTx(async (db): Promise<Result<{ learner: MessageRow; replied: MessageRow | null; chat: ChatRow }>> => {
     const c = await loadChat(chatId, db, true);
     if (!c) return err(404, "CHAT_NOT_FOUND", "chat not found");
     const messages = await loadMessages(chatId, db);
-    const last = messages[messages.length - 1];
-
-    if (input.client_id) {
-      const i = messages.findIndex((m) => m.role === "learner" && m.client_id === input.client_id);
-      if (i >= 0) {
-        const next = messages[i + 1];
-        return { ok: true, learner: messages[i]!, replied: next?.role === "partner" ? next : null, chat: c };
-      }
+    const i = messages.findIndex((m) => m.role === "learner" && m.client_id === input.client_id);
+    if (i >= 0) {
+      const next = messages[i + 1];
+      return { ok: true, learner: messages[i]!, replied: next?.role === "partner" ? next : null, chat: c };
     }
     if (c.status !== "active") return err(409, "CHAT_ENDED", "this chat has ended");
-    if (last?.role === "learner" && sameText(last.text, input.text)) {
-      return { ok: true, learner: last, replied: null, chat: c };
-    }
     if (c.learner_message_count >= CHAT_LIMITS.max_learner_messages) {
       return err(409, "CHAT_LIMIT", "this chat has reached its message limit");
     }
+    const last = messages[messages.length - 1];
     const ins = await db.query<MessageRow>(
       `INSERT INTO chat_messages (chat_id, position, role, text, client_id)
        VALUES ($1, $2, 'learner', $3, $4)
        RETURNING id, position, role, text, text_ruby, english, client_id, created_at`,
-      [chatId, (last?.position ?? -1) + 1, input.text, input.client_id ?? null],
+      [chatId, (last?.position ?? -1) + 1, input.text, input.client_id],
     );
     return { ok: true, learner: ins.rows[0]!, replied: null, chat: { ...c, learner_message_count: c.learner_message_count + 1 } };
   });
@@ -320,40 +336,55 @@ export async function sendMessage(
   if (stored.replied) return { ok: true, ...(await respond(stored.replied)) };
   if (stored.chat.status !== "active") return err(409, "CHAT_ENDED", "this chat has ended");
 
-  // 2. Ask the partner, outside any transaction.
-  const transcript = (await loadMessages(chatId)).filter((m) => m.position <= learner.position);
-  let gen: { reply: string; usage: Usage };
-  try {
-    gen = await chatAi.reply({ brief: briefOf(stored.chat), turns: turnsOf(transcript) });
-  } catch (e) {
-    await addUsage(chatId, usageOf(e));
-    console.error("chat reply failed", chatId, e instanceof Error ? e.message : e);
-    return err(502, "REPLY_FAILED", "the partner couldn't reply; send the message again to retry",
-      { learner: toMessage(learner) });
-  }
-
-  // 3. Store the reply if it still belongs.
-  const saved = await storeReply(chatId, learner.position, gen.reply, gen.usage);
+  // 2. Ask the partner (outside any transaction) and store the reply if it
+  // still belongs. Concurrent resends of this message share the one call.
+  const saved = await once(`reply:${learner.id}`, async (): Promise<Result<{ reply: MessageRow; chat: ChatRow }>> => {
+    const transcript = (await loadMessages(chatId)).filter((m) => m.position <= learner.position);
+    let gen: { reply: string; usage: Usage };
+    try {
+      gen = await chatAi.reply({ brief: briefOf(stored.chat), turns: turnsOf(transcript) });
+    } catch (e) {
+      await addUsage(chatId, usageOf(e));
+      logFailure("reply", chatId, e);
+      return err(502, "REPLY_FAILED", "the partner couldn't reply; send the message again to retry",
+        { learner: toMessage(learner) });
+    }
+    return storeReply(chatId, learner.position, gen.reply, gen.usage);
+  });
   if (!saved.ok) return saved;
   return { ok: true, ...(await respond(saved.reply)) };
 }
 
+type HintCache = { messages: number; suggestions: ChatHintSuggestion[] };
+
+// One hint per point in the conversation: the suggestions are kept on the
+// chat with the transcript length they were made for, so asking again before
+// anything new is said costs nothing, and concurrent asks share one call.
 export async function getHint(chatId: string): Promise<Result<ChatHintResponse>> {
   const c = await loadChat(chatId);
   if (!c) return err(404, "CHAT_NOT_FOUND", "chat not found");
   if (c.status !== "active") return err(409, "CHAT_ENDED", "this chat has ended");
-  try {
-    const gen = await chatAi.hint({ brief: briefOf(c), turns: turnsOf(await loadMessages(chatId)) });
-    await addUsage(chatId, gen.usage);
-    const suggestions = await Promise.all(gen.suggestions.map(async (s) => ({
-      text: s.jp, text_ruby: sanitizeRuby(await toRubyHtml(s.jp)), english: s.en,
-    })));
-    return { ok: true, suggestions };
-  } catch (e) {
-    await addUsage(chatId, usageOf(e));
-    console.error("chat hint failed", chatId, e instanceof Error ? e.message : e);
-    return err(502, "HINT_FAILED", "couldn't get a hint; try again");
-  }
+  const messages = await loadMessages(chatId);
+  const cached = await pool.query<{ hint_cache: HintCache | null }>(`SELECT hint_cache FROM chats WHERE id = $1`, [chatId]);
+  const hit = cached.rows[0]?.hint_cache;
+  if (hit && hit.messages === messages.length) return { ok: true, suggestions: hit.suggestions };
+
+  return once(`hint:${chatId}:${messages.length}`, async (): Promise<Result<ChatHintResponse>> => {
+    try {
+      const gen = await chatAi.hint({ brief: briefOf(c), turns: turnsOf(messages) });
+      await addUsage(chatId, gen.usage);
+      const suggestions = await Promise.all(gen.suggestions.map(async (s) => ({
+        text: s.jp, text_ruby: sanitizeRuby(await toRubyHtml(s.jp)), english: s.en,
+      })));
+      const cache: HintCache = { messages: messages.length, suggestions };
+      await pool.query(`UPDATE chats SET hint_cache = $2 WHERE id = $1`, [chatId, JSON.stringify(cache)]);
+      return { ok: true, suggestions };
+    } catch (e) {
+      await addUsage(chatId, usageOf(e));
+      logFailure("hint", chatId, e);
+      return err(502, "HINT_FAILED", "couldn't get a hint; try again");
+    }
+  });
 }
 
 const CONTEXT_LINES = 4;
@@ -366,6 +397,7 @@ export async function translateMessage(chatId: string, messageId: number): Promi
   const m = messages[i];
   if (!m) return err(404, "MESSAGE_NOT_FOUND", "message not found");
   if (m.english) return { ok: true, message_id: messageId, english: m.english };
+  return once(`translate:${m.id}`, async (): Promise<Result<ChatTranslateResponse>> => {
   try {
     const gen = await chatAi.translate({
       scenario: briefOf(c).scenario,
@@ -381,7 +413,35 @@ export async function translateMessage(chatId: string, messageId: number): Promi
     return { ok: true, message_id: messageId, english: r.rows[0]?.english ?? gen.english };
   } catch (e) {
     await addUsage(chatId, usageOf(e));
-    console.error("chat translate failed", chatId, e instanceof Error ? e.message : e);
+    logFailure("translate", chatId, e);
     return err(502, "TRANSLATE_FAILED", "couldn't translate that line; try again");
   }
+  });
+}
+
+// End tapped. Idempotent: an ended chat keeps its first ended_at. A reply
+// still in flight is dropped when it arrives. The judge isn't run yet, so
+// card outcomes stay 'unused' and there are no study areas until it is.
+export async function endChat(chatId: string, now: Date = new Date()): Promise<Result<EndChatResponse>> {
+  const ended = await withTx(async (db) => {
+    const c = await loadChat(chatId, db, true);
+    if (!c) return null;
+    if (c.status === "active") {
+      await db.query(
+        `UPDATE chats SET status = 'ended', ended_at = $2, hint_cache = NULL WHERE id = $1`, [chatId, now]);
+    }
+    return loadChat(chatId, db);
+  });
+  if (!ended) return err(404, "CHAT_NOT_FOUND", "chat not found");
+  const view = await buildView(ended);
+  const areas = await pool.query<ChatStudyArea>(
+    `SELECT skill, title, detail FROM chat_study_areas WHERE chat_id = $1 ORDER BY position`, [chatId]);
+  return {
+    ok: true,
+    chat: view.chat,
+    cards: view.cards,
+    mistakes: view.mistakes,
+    study_areas: areas.rows.slice(0, CHAT_LIMITS.max_study_areas),
+    counts_for_streak: ended.learner_message_count >= CHAT_LIMITS.min_learner_messages_for_streak,
+  };
 }
