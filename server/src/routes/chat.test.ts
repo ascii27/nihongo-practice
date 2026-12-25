@@ -8,6 +8,7 @@ import { resetDb } from "../db/reset.js";
 import { pool } from "../db/pool.js";
 import { chatRouter } from "./chat.js";
 import { chatAi } from "../services/chat.js";
+import { allAnalysesSettled } from "../services/chat-analysis.js";
 
 const PASSCODE = "test-passcode";
 const app = makeTestApp(PASSCODE, (a) => a.use("/api/chat", chatRouter));
@@ -58,7 +59,8 @@ beforeEach(async () => {
   await resetDb();
   process.env.NIHONGO_FAKE_AI = "1";
 });
-afterEach(() => {
+afterEach(async () => {
+  await allAnalysesSettled();
   vi.restoreAllMocks();
   if (prevFake === undefined) delete process.env.NIHONGO_FAKE_AI; else process.env.NIHONGO_FAKE_AI = prevFake;
 });

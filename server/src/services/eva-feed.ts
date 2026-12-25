@@ -47,6 +47,7 @@ export async function readChanges(after: number, limit: number): Promise<EvaChan
          FROM reviews r JOIN items i ON i.id = r.item_id
         WHERE r.eva_seq > $1
           AND r.free_practice = false
+          AND r.chat_id IS NULL
           AND r.recorded_at < now() - make_interval(secs => $3)
         ORDER BY r.eva_seq
         LIMIT $2`,

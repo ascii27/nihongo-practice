@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import type { StatsOverviewResponse, StatsBySkillResponse } from "@nihongo/shared";
-import { fetchStatsOverview, fetchStatsBySkill } from "../api-hooks";
+import type { ChatAreaRating, ChatStatsResponse, StatsOverviewResponse, StatsBySkillResponse } from "@nihongo/shared";
+import { fetchChatStats, fetchStatsOverview, fetchStatsBySkill } from "../api-hooks";
 import { SKILL_ORDER, SKILL_META } from "../lib/skills";
 
 function calLevel(n: number | null): string {
@@ -11,9 +11,54 @@ function calLevel(n: number | null): string {
   return "l4";
 }
 
+const RATING_LABEL: Record<ChatAreaRating, string> = { strong: "Strong", okay: "Okay", needs_work: "Needs work" };
+
+// Live chat: how often, what keeps going wrong, how grammar areas rated.
+// Hidden until there is something to show.
+function ChatStatsCard({ stats }: { stats: ChatStatsResponse }) {
+  if (stats.chats_30d === 0 && stats.grammar_ratings.length === 0 && stats.recurring_mistakes.length === 0) return null;
+  return (
+    <section className="stats__card" aria-labelledby="stats-chat-title">
+      <h3 className="stats__card-title" id="stats-chat-title">Live chat</h3>
+      <div className="stats__chat-count">
+        <span className="stats__chat-num">{stats.chats_30d}</span> {stats.chats_30d === 1 ? "chat" : "chats"} in the last 30 days
+      </div>
+      {stats.recurring_mistakes.length > 0 && (
+        <>
+          <h4 className="stats__chat-sub">Recurring mistakes</h4>
+          {stats.recurring_mistakes.map((m) => (
+            <div key={m.kind} className="stats__hard-row">
+              <div>
+                <div className="stats__hard-meaning">{m.kind}</div>
+                <div className="stats__chat-example" lang="ja">{m.original} → {m.correction}</div>
+              </div>
+              <span className="stats__accuracy-pct">×{m.count}</span>
+            </div>
+          ))}
+        </>
+      )}
+      {stats.grammar_ratings.length > 0 && (
+        <>
+          <h4 className="stats__chat-sub">Grammar ratings</h4>
+          {stats.grammar_ratings.map((r) => (
+            <div key={r.area} className="stats__hard-row">
+              <div>
+                <div className="stats__chat-area">{r.area}</div>
+                <div className="stats__hard-meaning">{r.note}</div>
+              </div>
+              <span className={`stats__chat-rating stats__chat-rating--${r.rating}`}>{RATING_LABEL[r.rating]}</span>
+            </div>
+          ))}
+        </>
+      )}
+    </section>
+  );
+}
+
 export function StatsScreen() {
   const [overview, setOverview] = useState<StatsOverviewResponse | null>(null);
   const [bySkill, setBySkill] = useState<StatsBySkillResponse | null>(null);
+  const [chatStats, setChatStats] = useState<ChatStatsResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -21,6 +66,10 @@ export function StatsScreen() {
     Promise.all([fetchStatsOverview(), fetchStatsBySkill()])
       .then(([o, b]) => { if (!cancelled) { setOverview(o); setBySkill(b); } })
       .catch((err) => { if (!cancelled) setError(err instanceof Error ? err.message : "load failed"); });
+    // Optional: a failure here just leaves the chat card out.
+    fetchChatStats()
+      .then((c) => { if (!cancelled) setChatStats(c); })
+      .catch(() => {});
     return () => { cancelled = true; };
   }, []);
 
@@ -99,6 +148,8 @@ export function StatsScreen() {
           );
         })}
       </section>
+
+      {chatStats && <ChatStatsCard stats={chatStats} />}
 
       {overview.hardest_cards.length > 0 && (
         <section className="stats__card">

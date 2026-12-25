@@ -1081,9 +1081,11 @@ export type SceneAttemptResponse = z.infer<typeof SceneAttemptResponse>;
 //
 // A short role-play conversation with Claude in one of a fixed list of
 // scenarios. The partner's Japanese is capped at the learner's saved level
-// (Settings → My level), copied onto the chat when it starts. A chat never
-// moves a card's Leitner box by itself; any review rows it logs carry
-// `reviews.chat_id` and stay out of the streak, milestones and stats.
+// (Settings → My level), copied onto the chat when it starts. When it ends,
+// the judge's verdicts move the chat's cards (ASC-225, server/src/services/
+// chat-analysis.ts); the review rows that logs carry `reviews.chat_id` and
+// `free_practice`, so they stay out of the streak, milestones, stats, the
+// daily target and the Eva feed.
 
 export const CHAT_LIMITS = {
   // Learner turns per chat. The partner wraps up on the last one and further
@@ -1102,8 +1104,19 @@ export const CHAT_LIMITS = {
   max_grammar_targets: 2,
   max_mistake_targets: 2,
   max_mistakes_per_message: 3,
-  max_study_areas: 3,
+  // Grammar points suggested after one chat (ASC-225).
+  max_study_areas: 2,
+  // A study area needs this many occurrences of its grammar point in chats
+  // within study_area_days; a dismissed one returns after this many new ones.
+  study_area_min_occurrences: 2,
+  study_area_days: 30,
+  // An analysis still running after this long counts as failed (retryable).
+  analysis_stuck_minutes: 5,
 } as const;
+
+// The tag on words and grammar added from a chat. Tagged new cards are
+// introduced before the untagged backlog.
+export const FROM_CHAT_TAG = "From chat";
 
 export const ChatScenarioId = z.enum([
   "cafe", "konbini", "directions", "restaurant", "classmate", "shopping", "doctor", "hotel",
@@ -1158,7 +1171,9 @@ export const ChatMistake = z.object({
 });
 export type ChatMistake = z.infer<typeof ChatMistake>;
 
-export const ChatCardOutcome = z.enum(["unused", "used", "misused"]);
+// unused: never tried. copied: the learner's line came from a hint. unclear:
+// the judge couldn't tell. Only used and misused move a card.
+export const ChatCardOutcome = z.enum(["unused", "used", "misused", "copied", "unclear"]);
 export type ChatCardOutcome = z.infer<typeof ChatCardOutcome>;
 
 export const ChatCardResult = z.object({
@@ -1166,15 +1181,59 @@ export const ChatCardResult = z.object({
   skill: z.enum(["vocab", "grammar"]),
   word: z.string(),                       // vocab: the word; grammar: the pattern
   outcome: ChatCardOutcome,
+  // What the analysis did to the card's schedule; null until it has run.
+  //   promoted  used while due: up one box, normal next interval
+  //   made_due  misused while not due: due now, same box
+  //   kept_due  misused while due: stays due, same box
+  //   none      nothing to do (not tried, copied, unclear, used early)
+  //   skipped   the card was deleted, suspended or never drilled, or another
+  //             card with the same word moved instead
+  effect: z.enum(["promoted", "made_due", "kept_due", "none", "skipped"]).nullable(),
 });
 export type ChatCardResult = z.infer<typeof ChatCardResult>;
 
+// A grammar point to study next: it came up in mistakes at least twice in
+// 30 days, is at or below the chat's level and has no grammar card yet.
+export const ChatStudyAreaStatus = z.enum(["open", "creating", "card", "lesson", "dismissed"]);
+export type ChatStudyAreaStatus = z.infer<typeof ChatStudyAreaStatus>;
+
 export const ChatStudyArea = z.object({
+  position: z.number().int().min(0),
+  grammar_point_id: z.string().uuid().nullable(),
   skill: Skill.nullable(),
   title: z.string(),
   detail: z.string(),
+  occurrences: z.number().int().min(0),
+  status: ChatStudyAreaStatus,
+  item_id: z.string().uuid().nullable(),     // the grammar card made from it
+  lesson_id: z.string().uuid().nullable(),   // the lesson made from it
 });
 export type ChatStudyArea = z.infer<typeof ChatStudyArea>;
+
+export const ChatAreaRating = z.enum(["strong", "okay", "needs_work"]);
+export type ChatAreaRating = z.infer<typeof ChatAreaRating>;
+
+export const ChatAnalysisStatus = z.enum(["running", "done", "failed"]);
+export type ChatAnalysisStatus = z.infer<typeof ChatAnalysisStatus>;
+
+export const ChatMissingWord = z.object({
+  english: z.string(),
+  japanese: z.string(),
+  reading: z.string(),
+  item_id: z.string().uuid().nullable(),     // set once added as a card
+});
+export type ChatMissingWord = z.infer<typeof ChatMissingWord>;
+
+// The judge's read of a finished chat. `status` is 'failed' for a run that
+// failed or has been stuck for analysis_stuck_minutes; POST /:id/analyze
+// retries it.
+export const ChatAnalysis = z.object({
+  status: ChatAnalysisStatus,
+  summary: z.string().nullable(),
+  areas: z.array(z.object({ area: z.string(), rating: ChatAreaRating, note: z.string() })),
+  missing_words: z.array(ChatMissingWord),
+});
+export type ChatAnalysis = z.infer<typeof ChatAnalysis>;
 
 export const ChatSummary = z.object({
   id: z.string().uuid(),
@@ -1192,6 +1251,9 @@ export const ChatView = z.object({
   messages: z.array(ChatMessage),
   cards: z.array(ChatCardResult),
   mistakes: z.array(ChatMistake),
+  // Null while the chat is active.
+  analysis: ChatAnalysis.nullable(),
+  study_areas: z.array(ChatStudyArea),
   // The last message is the learner's and has no reply yet (the reply failed):
   // the client offers to resend it, which never stores it twice.
   awaiting_reply: z.boolean(),
@@ -1292,8 +1354,6 @@ export type ChatHintOutput = z.infer<typeof ChatHintOutput>;
 export const ChatTranslateOutput = z.object({ english: z.string().trim().min(1).max(600) });
 export type ChatTranslateOutput = z.infer<typeof ChatTranslateOutput>;
 
-export const ChatAreaRating = z.enum(["strong", "okay", "needs_work"]);
-export type ChatAreaRating = z.infer<typeof ChatAreaRating>;
 
 // The judge reads the whole transcript once. Every verdict and correction
 // quotes the learner's own words; quotes that aren't in a learner message are
@@ -1305,10 +1365,11 @@ export const ChatJudgeOutput = z.object({
     kind: ChatMistakeKind,
     correction: z.string().min(1),
     explanation: z.string().min(1),
+    grammar_point: z.string().optional(),   // a catalog slug, e.g. 'n5-3'
   })).max(30),
   verdicts: z.array(z.object({
     item_id: z.string(),
-    outcome: z.enum(["used", "misused"]),
+    outcome: z.enum(["used", "misused", "unclear"]),
     quote: z.string(),                  // where the learner used it
     note: z.string().optional(),
   })).max(20),
@@ -1326,13 +1387,51 @@ export const ChatJudgeOutput = z.object({
 export type ChatJudgeOutput = z.infer<typeof ChatJudgeOutput>;
 
 // POST /api/chat/:id/end — End tapped. Idempotent: ending an ended chat
-// returns the same result. (ASC-224 closes the chat; the judge's results —
-// card outcomes, mistakes, study areas — are filled in by a later ticket.)
+// returns its current state and never starts a second analysis. The analysis
+// runs in the background (analysis.status 'running'); poll GET /api/chat/:id.
+// A chat with no learner messages is discarded instead (`discarded`, nothing
+// stored, no model call); ending it again is a 404.
 export const EndChatResponse = z.object({
+  discarded: z.boolean(),
   chat: ChatSummary,
   cards: z.array(ChatCardResult),
   mistakes: z.array(ChatMistake),
   study_areas: z.array(ChatStudyArea).max(CHAT_LIMITS.max_study_areas),
+  analysis: ChatAnalysis.nullable(),
   counts_for_streak: z.boolean(),
 });
 export type EndChatResponse = z.infer<typeof EndChatResponse>;
+
+// POST /api/chat/:id/analyze — retry a failed (or stuck) analysis. 202 with
+// the analysis now running; 409 ANALYSIS_DONE / ANALYSIS_RUNNING / CHAT_ACTIVE.
+export const AnalyzeChatResponse = z.object({ analysis: ChatAnalysis });
+export type AnalyzeChatResponse = z.infer<typeof AnalyzeChatResponse>;
+
+// POST /api/chat/:id/study-areas/:position/{card,lesson,dismiss} — act on a
+// suggestion, once. A card is tagged FROM_CHAT_TAG. A dismissed grammar point
+// is suggested again only after study_area_min_occurrences new mistakes.
+export const StudyAreaActionResponse = z.object({ study_area: ChatStudyArea });
+export type StudyAreaActionResponse = z.infer<typeof StudyAreaActionResponse>;
+
+// POST /api/chat/:id/words/:index — add a missing word as a vocab card,
+// tagged FROM_CHAT_TAG. Adding it again returns the same card.
+export const AddChatWordResponse = z.object({ item_id: z.string().uuid() });
+export type AddChatWordResponse = z.infer<typeof AddChatWordResponse>;
+
+// GET /api/stats/chat — the Live chat card on the Stats screen.
+export const ChatStatsResponse = z.object({
+  chats_30d: z.number().int().min(0),           // finished chats, last 30 days
+  recurring_mistakes: z.array(z.object({        // kinds seen 2+ times in 30 days
+    kind: ChatMistakeKind,
+    count: z.number().int().min(0),
+    original: z.string(),
+    correction: z.string(),
+  })),
+  grammar_ratings: z.array(z.object({           // latest rating per area, newest first
+    area: z.string(),
+    rating: ChatAreaRating,
+    note: z.string(),
+    rated_at: z.string(),
+  })),
+});
+export type ChatStatsResponse = z.infer<typeof ChatStatsResponse>;

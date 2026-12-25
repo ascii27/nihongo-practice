@@ -2,6 +2,7 @@ import { Router } from "express";
 import { computeStreak, longestStreak, ymdInTz, decYmd } from "../services/streak.js";
 import { itemDisplay } from "../services/item-display.js";
 import { pool } from "../db/pool.js";
+import { getChatStats } from "../services/chat-study.js";
 
 export const statsRouter = Router();
 
@@ -68,6 +69,12 @@ statsRouter.get("/by-skill", async (_req, res) => {
     }
   }
   res.json({ by_skill });
+});
+
+// GET /api/stats/chat — the Live chat card: chats in the last 30 days,
+// recurring mistakes and recent grammar ratings.
+statsRouter.get("/chat", async (_req, res) => {
+  res.json(await getChatStats());
 });
 
 // GET /api/stats/overview?tz=… — aggregates for the Stats screen: streaks,

@@ -8,7 +8,7 @@ import { pool } from "./pool.js";
 export async function resetDb(): Promise<void> {
   await pool.query(`
     TRUNCATE TABLE reviews, review_state, items, sessions, generations, lessons, kanji, tags, daily_rounds, eva_events, scenes, scene_attempts,
-      chats, chat_messages, chat_card_results, chat_mistakes, chat_study_areas
+      chats, chat_messages, chat_card_results, chat_mistakes, chat_study_areas, chat_hint_log
     RESTART IDENTITY CASCADE
   `);
   await pool.query(`UPDATE app_settings SET daily_review_target = 30, jlpt_level = 'N5', updated_at = now()`);
