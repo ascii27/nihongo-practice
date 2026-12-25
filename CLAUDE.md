@@ -167,6 +167,34 @@ touch targets, safe-area insets are applied once on `body`).
 
 Design docs and implementation plans for past phases are in `docs/superpowers/`.
 
+## Live chat
+
+How the chat is built is under **Live chat** and **Chat analysis** in Architecture above;
+this is how to work on it.
+
+- **Everything offline runs on the fakes.** With `NIHONGO_FAKE_AI=1` the partner always
+  opens with いらっしゃいませ。今日は何にしますか。 and answers the same line, the hint and
+  translation are fixed, and the judge marks a card used when its word appears in a learner
+  message and corrects nothing. Server tests stub `chatAi` instead.
+- **Judge and partner prompts are tuned against real Claude, not unit tests.**
+  `gen/src/eval/chat-samples.ts` holds ten short sample chats (correct use, wrong particle,
+  wrong word, a mistake fixed later, kana for a kanji word, a typo, casual style, English
+  mixed in, a phrase copied from the partner, correct grammar above the level) with the
+  verdicts the judge must reach. The hard rule: a learner line that isn't expected to be
+  corrected must get no correction, so correct Japanese is never called a mistake.
+  `npm run eval:chat` runs them and two scripted chats (N5, N3) through the partner, a hint,
+  a translation and the judge, printing every partner line and what each call costs. It
+  **spends API credit** (about $1 a run; needs `ANTHROPIC_API_KEY`): ask the owner before
+  running it. `NIHONGO_FAKE_AI=1 npm run eval:chat` is a free dry run of the plumbing.
+  After changing a chat prompt, rerun it and read the partner lines for language above the
+  level. Results of the last tuning run are in `docs/chat-eval.md`.
+- **Never run a test chat on production.** Starting or ending a chat on the live app moves
+  real cards. Check chat changes locally on the fakes (or with a real key on a local
+  database), then let the owner try it live.
+- **Journeys.** J6 (a long chat in progress, the keyboard) and J7 (Today → a scene → End →
+  the analysis → done today) in `e2e/tests/journeys/chat.spec.ts`; the screens' behaviour is
+  in `e2e/tests/chat.spec.ts`.
+
 ## Deploy to exe.dev and live testing
 
 The app runs on the exe.dev VM **spruce-cedar.exe.xyz** (nginx → PM2 → Express on :3001,

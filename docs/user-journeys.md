@@ -50,6 +50,15 @@ the controls named below are wholly visible above the tab bar (or home indicator
 5. A past chat's analysis fits: *How it went* and *Done*; the suggestions' *Not now* and
    *Add card*; *Reread* down to the last line.
 
+## J7 · Daily chat — Local
+`e2e/tests/journeys/chat.spec.ts`, on the fake AI, from no chat in progress.
+1. Today → *Chat in Japanese*. The setup fits: *Back to Today* and the scenes.
+2. *At a café*. The opening line fits with *Close*, *End*, *Hint*, the text box and *Send*.
+3. Send three lines; each gets a reply, and the newest still fits above the composer.
+4. *End* → the *End chat* sheet fits → *How it went* and *Done* on screen.
+5. *Done* → Today's chat row says *Done today* (a finished chat of 3+ lines counts
+   for the streak).
+
 ## Read-only views — RO
 - **Today** fits with and without a focus (picking a focus only reads).
 - **Library** fits unfiltered (pager on screen) and with a tag selected (tag actions and

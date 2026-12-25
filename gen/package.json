@@ -9,7 +9,8 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "test": "vitest run"
+    "test": "vitest run",
+    "eval:chat": "tsx src/eval/run-chat-eval.ts"
   },
   "dependencies": {
     "@nihongo/shared": "*",

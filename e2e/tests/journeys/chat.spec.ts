@@ -88,3 +88,49 @@ test.describe("J6 live chat", () => {
     await expectFits(page, "analysis, reread", [page.locator(".chat-line").last(), done]);
   });
 });
+
+// The everyday loop, start to finish on the fake AI: Today → a scene → a few
+// lines → End → the analysis → Today says done.
+test.describe("J7 daily chat", () => {
+  test.beforeEach(() => seed("seed-chat"));
+
+  test("Today → a scene → three lines → End → How it went → done today", async ({ page }) => {
+    await login(page);
+    const row = page.getByRole("button", { name: /Chat in Japanese/ });
+    await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await expectFits(page, "Today, chat row", [row]);
+    await row.click();
+
+    const cafe = page.getByRole("button", { name: /^At a café Order/ });
+    await expect(page.getByRole("heading", { name: "Live chat" })).toBeVisible();
+    await expectFits(page, "setup", [page.getByRole("button", { name: "Back to Today" }), cafe]);
+    await cafe.click();
+
+    const partner = page.locator(".chat-bubble--partner");
+    await expect(partner.first()).toContainText("いらっしゃいませ");
+    const end = page.getByRole("button", { name: "End", exact: true });
+    await expectFits(page, "chat, opening line", [close(page), end, hint(page), box(page), send(page), partner.first()]);
+
+    for (const [i, line] of ["コーヒーをください。", "水もください。", "ありがとうございます。"].entries()) {
+      await box(page).fill(line);
+      await send(page).click();
+      await expect(partner).toHaveCount(i + 2);
+    }
+    await expectFits(page, "chat, three lines in", [close(page), end, box(page), send(page), partner.last()]);
+
+    await end.click();
+    const dialog = page.getByRole("dialog", { name: "End this chat" });
+    const confirm = dialog.getByRole("button", { name: "End chat" });
+    await expectFits(page, "end dialog", [confirm]);
+    await confirm.click();
+
+    const done = page.getByRole("button", { name: "Done" });
+    await expect(page.getByRole("heading", { name: "How it went" })).toBeVisible();
+    await expectFits(page, "analysis", [page.getByRole("heading", { name: "How it went" }), done]);
+    await done.click();
+
+    const doneToday = page.getByRole("button", { name: /Done today/ });
+    await doneToday.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await expectFits(page, "Today, chat done", [doneToday]);
+  });
+});
