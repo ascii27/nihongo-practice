@@ -1086,15 +1086,21 @@ export type SceneAttemptResponse = z.infer<typeof SceneAttemptResponse>;
 // `reviews.chat_id` and stay out of the streak, milestones and stats.
 
 export const CHAT_LIMITS = {
-  // Learner turns per chat; the chat ends itself after the last one.
-  max_learner_messages: 20,
+  // Learner turns per chat. The partner wraps up on the last one and further
+  // messages are refused (409 CHAT_LIMIT); End then closes the chat.
+  max_learner_messages: 40,
   // Characters in one learner message (after trimming).
   max_message_chars: 200,
   // A finished chat counts toward the streak only with at least this many
   // learner messages — opening a chat and tapping End isn't practice.
   min_learner_messages_for_streak: 3,
-  // Deck cards a chat is built around.
-  max_target_cards: 5,
+  // What a chat is built around (ASC-224, server/src/services/chat-targets.ts):
+  // up to 8 vocab cards (about 5 of them due), up to 2 grammar cards and up
+  // to 2 recurring mistakes from recent chats.
+  max_vocab_targets: 8,
+  due_vocab_targets: 5,
+  max_grammar_targets: 2,
+  max_mistake_targets: 2,
   max_mistakes_per_message: 3,
   max_study_areas: 3,
 } as const;
@@ -1157,7 +1163,8 @@ export type ChatCardOutcome = z.infer<typeof ChatCardOutcome>;
 
 export const ChatCardResult = z.object({
   item_id: z.string().uuid(),
-  word: z.string(),
+  skill: z.enum(["vocab", "grammar"]),
+  word: z.string(),                       // vocab: the word; grammar: the pattern
   outcome: ChatCardOutcome,
 });
 export type ChatCardResult = z.infer<typeof ChatCardResult>;
@@ -1185,38 +1192,142 @@ export const ChatView = z.object({
   messages: z.array(ChatMessage),
   cards: z.array(ChatCardResult),
   mistakes: z.array(ChatMistake),
+  // The last message is the learner's and has no reply yet (the reply failed):
+  // the client offers to resend it, which never stores it twice.
+  awaiting_reply: z.boolean(),
+  // Learner messages the chat still allows.
+  learner_messages_left: z.number().int().min(0),
 });
 export type ChatView = z.infer<typeof ChatView>;
+
+// GET /api/chat/home — what the setup screen needs.
+export const ChatScenarioOption = z.object({
+  id: ChatScenarioId,
+  title: z.string(),
+  description: z.string(),
+});
+export type ChatScenarioOption = z.infer<typeof ChatScenarioOption>;
+
+export const ChatHomeResponse = z.object({
+  jlpt_level: JlptLevel,                  // what a new chat would be capped at
+  scenarios: z.array(ChatScenarioOption),
+  active: ChatSummary.nullable(),         // resume this instead of starting
+  recent: z.array(ChatSummary),           // newest ended chats first
+});
+export type ChatHomeResponse = z.infer<typeof ChatHomeResponse>;
 
 // GET /api/chat/active — the one active chat, if any.
 export const ActiveChatResponse = z.object({ chat: ChatView.nullable() });
 export type ActiveChatResponse = z.infer<typeof ActiveChatResponse>;
 
-// POST /api/chat — start a chat. 409 when one is already active.
+// POST /api/chat — start a chat. 409 CHAT_ACTIVE (with `chat_id`) when one is
+// already active; two starts at once leave one chat. The partner opens with a
+// line when it can; if that call fails the chat starts empty and the learner
+// speaks first.
 export const StartChatRequest = z.object({ scenario: ChatScenarioId }).strict();
 export type StartChatRequest = z.infer<typeof StartChatRequest>;
 
 export const StartChatResponse = z.object({ chat: ChatView });
 export type StartChatResponse = z.infer<typeof StartChatResponse>;
 
+// GET /api/chat/:id
+export const ChatViewResponse = z.object({ chat: ChatView });
+export type ChatViewResponse = z.infer<typeof ChatViewResponse>;
+
 // POST /api/chat/:id/messages — send one learner message, get the reply.
+// The learner message is stored before the partner is asked, so a failed reply
+// (502 REPLY_FAILED) keeps it. `client_id` is the client's stable id for the
+// message: resending it reuses the stored message, and returns the stored
+// reply if one already arrived. A reply that arrives after the chat ended is
+// dropped (409 CHAT_ENDED).
 export const SendChatMessageRequest = z.object({
   text: z.string().trim().min(1).max(CHAT_LIMITS.max_message_chars),
+  client_id: z.string().uuid(),
 }).strict();
 export type SendChatMessageRequest = z.infer<typeof SendChatMessageRequest>;
 
 export const SendChatMessageResponse = z.object({
   learner: ChatMessage,
   reply: ChatMessage,
-  mistakes: z.array(ChatMistake).max(CHAT_LIMITS.max_mistakes_per_message),
-  cards: z.array(ChatCardResult),
+  chat: ChatSummary,
   // True when that was the last learner turn the chat allows.
   at_limit: z.boolean(),
 });
 export type SendChatMessageResponse = z.infer<typeof SendChatMessageResponse>;
 
+// POST /api/chat/:id/hint — two replies the learner could send next. One hint
+// per point in the conversation: asking again before anything new is said
+// returns the same suggestions without another model call.
+export const ChatHintSuggestion = z.object({
+  text: z.string(),
+  text_ruby: z.string(),
+  english: z.string(),
+});
+export type ChatHintSuggestion = z.infer<typeof ChatHintSuggestion>;
+
+export const ChatHintResponse = z.object({ suggestions: z.array(ChatHintSuggestion).length(2) });
+export type ChatHintResponse = z.infer<typeof ChatHintResponse>;
+
+// POST /api/chat/:id/messages/:messageId/translate — English for one line,
+// generated on first request and kept on the message.
+export const ChatTranslateResponse = z.object({
+  message_id: z.number().int(),
+  english: z.string(),
+});
+export type ChatTranslateResponse = z.infer<typeof ChatTranslateResponse>;
+
+// ----- Live chat: model output shapes (gen/src/chat.ts, chat-judge.ts) -----
+
+export const ChatPartnerOutput = z.object({ reply: z.string().trim().min(1).max(300) });
+export type ChatPartnerOutput = z.infer<typeof ChatPartnerOutput>;
+
+export const ChatHintOutput = z.object({
+  suggestions: z.array(z.object({
+    jp: z.string().trim().min(1).max(CHAT_LIMITS.max_message_chars),
+    en: z.string().trim().min(1).max(300),
+  })).length(2),
+});
+export type ChatHintOutput = z.infer<typeof ChatHintOutput>;
+
+export const ChatTranslateOutput = z.object({ english: z.string().trim().min(1).max(600) });
+export type ChatTranslateOutput = z.infer<typeof ChatTranslateOutput>;
+
+export const ChatAreaRating = z.enum(["strong", "okay", "needs_work"]);
+export type ChatAreaRating = z.infer<typeof ChatAreaRating>;
+
+// The judge reads the whole transcript once. Every verdict and correction
+// quotes the learner's own words; quotes that aren't in a learner message are
+// dropped before anything is used (validateJudgeOutput).
+export const ChatJudgeOutput = z.object({
+  summary: z.string().trim().min(1).max(600),
+  corrections: z.array(z.object({
+    quote: z.string(),                  // exact learner wording
+    kind: ChatMistakeKind,
+    correction: z.string().min(1),
+    explanation: z.string().min(1),
+  })).max(30),
+  verdicts: z.array(z.object({
+    item_id: z.string(),
+    outcome: z.enum(["used", "misused"]),
+    quote: z.string(),                  // where the learner used it
+    note: z.string().optional(),
+  })).max(20),
+  areas: z.array(z.object({
+    area: z.string().trim().min(1).max(60),
+    rating: ChatAreaRating,
+    note: z.string().max(300),
+  })).max(8),
+  missing_words: z.array(z.object({
+    english: z.string().min(1),
+    japanese: z.string().min(1),
+    reading: z.string(),
+  })).max(10),
+});
+export type ChatJudgeOutput = z.infer<typeof ChatJudgeOutput>;
+
 // POST /api/chat/:id/end — End tapped. Idempotent: ending an ended chat
-// returns the same result.
+// returns the same result. (ASC-224 closes the chat; the judge's results —
+// card outcomes, mistakes, study areas — are filled in by a later ticket.)
 export const EndChatResponse = z.object({
   chat: ChatSummary,
   cards: z.array(ChatCardResult),

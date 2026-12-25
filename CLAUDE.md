@@ -121,6 +121,16 @@ word is in the text (inflection-aware, via kuromoji base forms) before anything 
 A scene **never touches `review_state`**: results go to `scene_attempts.word_results`, and a
 finished scene counts toward the streak (`streak.ts` unions it with `reviews`).
 
+**Live chat** (`services/chat.ts`, `chat-targets.ts`, `gen/src/chat.ts`, `chat-judge.ts`):
+a role-play with Claude in a fixed scenario, capped at Settings → My level. When it starts,
+`chat-targets.ts` fixes the brief on `chats.targets` (up to 8 vocab, 2 grammar cards, 2
+recurring mistakes; cards from the last 3 chats skipped when possible). The learner's message
+is committed before the partner is asked, and a reply is stored only if the chat is still
+active and nothing came after it, so retries never duplicate and late replies are dropped.
+The judge reads the whole transcript once at the end; every verdict must quote a learner
+message (width/spacing-insensitive) or it is dropped. Model calls go through the `chatAi`
+object so tests can stub them.
+
 **Eva feed.** The app pushes nothing out. Hermes (the Eva agent) polls
 `GET /api/eva/changes` every 15 minutes; `services/eva-feed.ts` builds it from scheduled
 `reviews` rows (`review_logged`) and `eva_events` rows (`milestone`, written inside the

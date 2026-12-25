@@ -27,3 +27,16 @@ export {
   fakeSceneOutput, locateWord, normalizeWord, SceneGenerateError, SCENE_SITUATIONS,
   type SceneTargetInput, type ValidatedScene,
 } from "./scene.js";
+export {
+  buildPartnerPrompt, buildHintPrompt, buildTranslatePrompt,
+  parsePartnerOutput, parseHintOutput, parseTranslateOutput,
+  generatePartnerReply, generateChatHint, generateChatTranslation,
+  fakePartnerReply, wrapUpStage, ChatGenerateError,
+  FAKE_OPENING, FAKE_REPLY, FAKE_CLOSING, FAKE_HINT, FAKE_TRANSLATION,
+  type ChatBrief, type ChatTargets, type ChatCardTarget, type ChatMistakeTarget, type ChatTurn,
+} from "./chat.js";
+export {
+  buildJudgePrompt, parseJudgeOutput, validateJudgeOutput, fakeJudgeOutput, judgeChat,
+  normalizeQuote, findQuote,
+  type JudgeInput, type JudgeTurn, type ChatJudgement, type JudgedVerdict, type JudgedCorrection,
+} from "./chat-judge.js";

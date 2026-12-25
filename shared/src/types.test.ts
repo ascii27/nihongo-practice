@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { Skill, ListeningPrompt, ListeningAnswer, DashboardResponse, CreateLessonRequest, LessonDetail, TodayLessonResponse, LessonBlock, UpdateSettingsRequest, SettingsStatusResponse,
-  CHAT_LIMITS, CHAT_SCENARIOS, ChatScenarioId, StartChatRequest, SendChatMessageRequest, ChatSummary } from "./types.js";
+  CHAT_LIMITS, CHAT_SCENARIOS, ChatScenarioId, StartChatRequest, SendChatMessageRequest, ChatSummary,
+  ChatHintOutput, ChatJudgeOutput, ChatPartnerOutput } from "./types.js";
 
 describe("listening types", () => {
   it("accepts listening as a Skill", () => {
@@ -180,11 +181,11 @@ describe("live chat types", () => {
   });
 
   it("SendChatMessageRequest trims, and rejects empty or over-long text", () => {
-    expect(SendChatMessageRequest.parse({ text: "  こんにちは  " }).text).toBe("こんにちは");
-    expect(SendChatMessageRequest.safeParse({ text: "   " }).success).toBe(false);
+    expect(SendChatMessageRequest.parse({ text: "  こんにちは  ", client_id: "00000000-0000-4000-8000-000000000001" }).text).toBe("こんにちは");
+    expect(SendChatMessageRequest.safeParse({ text: "   ", client_id: "00000000-0000-4000-8000-000000000001" }).success).toBe(false);
     const max = "あ".repeat(CHAT_LIMITS.max_message_chars);
-    expect(SendChatMessageRequest.safeParse({ text: max }).success).toBe(true);
-    expect(SendChatMessageRequest.safeParse({ text: max + "あ" }).success).toBe(false);
+    expect(SendChatMessageRequest.safeParse({ text: max, client_id: "00000000-0000-4000-8000-000000000001" }).success).toBe(true);
+    expect(SendChatMessageRequest.safeParse({ text: max + "あ", client_id: "00000000-0000-4000-8000-000000000001" }).success).toBe(false);
   });
 
   it("the streak threshold sits inside the message cap", () => {
@@ -199,5 +200,29 @@ describe("live chat types", () => {
     };
     expect(ChatSummary.safeParse({ ...base, jlpt_level: "N2" }).success).toBe(true);
     expect(ChatSummary.safeParse({ ...base, jlpt_level: "N0" }).success).toBe(false);
+  });
+});
+
+describe("live chat 2 schemas", () => {
+  it("SendChatMessageRequest requires a uuid client_id", () => {
+    expect(SendChatMessageRequest.safeParse({ text: "はい", client_id: "00000000-0000-4000-8000-000000000001" }).success).toBe(true);
+    expect(SendChatMessageRequest.safeParse({ text: "はい", client_id: "x" }).success).toBe(false);
+    expect(SendChatMessageRequest.safeParse({ text: "はい" }).success).toBe(false);
+  });
+
+  it("target limits match the ticket", () => {
+    expect(CHAT_LIMITS.max_learner_messages).toBe(40);
+    expect(CHAT_LIMITS.max_vocab_targets).toBe(8);
+    expect(CHAT_LIMITS.due_vocab_targets).toBe(5);
+    expect(CHAT_LIMITS.max_grammar_targets).toBe(2);
+    expect(CHAT_LIMITS.max_mistake_targets).toBe(2);
+  });
+
+  it("model outputs: a non-empty reply, exactly two hints, known ratings", () => {
+    expect(ChatPartnerOutput.safeParse({ reply: " " }).success).toBe(false);
+    expect(ChatHintOutput.safeParse({ suggestions: [{ jp: "a", en: "a" }] }).success).toBe(false);
+    const judge = { summary: "ok", corrections: [], verdicts: [], areas: [{ area: "particles", rating: "okay", note: "" }], missing_words: [] };
+    expect(ChatJudgeOutput.safeParse(judge).success).toBe(true);
+    expect(ChatJudgeOutput.safeParse({ ...judge, areas: [{ area: "x", rating: "bad", note: "" }] }).success).toBe(false);
   });
 });
