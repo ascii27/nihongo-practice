@@ -1,4 +1,4 @@
-TRUNCATE TABLE reviews, review_state, items, sessions, kanji, tags RESTART IDENTITY CASCADE;
+TRUNCATE TABLE reviews, review_state, items, sessions, kanji, tags, chats RESTART IDENTITY CASCADE;
 -- Settings are a seeded singleton that specs may change; reset to the default.
 UPDATE app_settings SET daily_review_target = 30, jlpt_level = 'N5';
 

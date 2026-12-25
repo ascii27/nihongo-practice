@@ -39,6 +39,17 @@ the controls named below are wholly visible above the tab bar (or home indicator
 1. Library → search *fire* → open 火. The card sheet fits with *Close card* on screen.
 2. Scroll the sheet to **Tags** → *Add tag* → *Coto Academy*; the tag appears on the card.
 
+## J6 · Live chat — Local
+`e2e/tests/journeys/chat.spec.ts`, on a 30-message "Just chat" in progress.
+1. Today → *Resume: Just chat* (under Today's scene). The chat fits with 30 messages:
+   *Close*, *Furigana*, the newest line, *Hint*, the text box and *Send* on screen.
+2. *Hint* → both suggestions and the composer still fit; tap one to fill the box.
+3. Keyboard up (emulated: the visual viewport shrinks by 336pt, as on iOS): the screen
+   pins to what's left, with the text box and *Send* on the keyboard's edge.
+4. *Close* → setup: *Resume* for the chat in progress, and *Past chats* at the bottom.
+5. A past chat's analysis fits: *How it went* and *Done*; the suggestions' *Not now* and
+   *Add card*; *Reread* down to the last line.
+
 ## Read-only views — RO
 - **Today** fits with and without a focus (picking a focus only reads).
 - **Library** fits unfiltered (pager on screen) and with a tag selected (tag actions and

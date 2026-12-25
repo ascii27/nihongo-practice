@@ -2,7 +2,7 @@
 -- 3–5 (eligible for a scene), two that aren't (box 2, never reviewed), and a
 -- Coto Academy tag on two of them. No scene yet: the first visit to Today
 -- generates one (NIHONGO_FAKE_AI=1 supplies a canned scene).
-TRUNCATE TABLE reviews, review_state, items, sessions, kanji, tags, scenes, scene_attempts RESTART IDENTITY CASCADE;
+TRUNCATE TABLE reviews, review_state, items, sessions, kanji, tags, scenes, scene_attempts, chats RESTART IDENTITY CASCADE;
 UPDATE app_settings SET daily_review_target = 30, jlpt_level = 'N5';
 
 INSERT INTO items (skill, prompt, answer, source, external_id) VALUES

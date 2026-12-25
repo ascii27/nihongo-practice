@@ -184,6 +184,12 @@ describe("POST /api/chat (start)", () => {
     expect(t.rows[0].input_tokens).toBe(7);
   });
 
+  it("starts a \"Just chat\" conversation", async () => {
+    const chat = await start("free");
+    expect(chat.chat.scenario).toBe("free");
+    expect((await api.get("/home")).body.scenarios.map((s: { id: string }) => s.id)).toContain("free");
+  });
+
   it("rejects an unknown scenario", async () => {
     expect((await api.post("/", { scenario: "moon" })).status).toBe(400);
   });
@@ -236,6 +242,9 @@ describe("POST /api/chat/:id/messages", () => {
     const view = (await api.get(`/${id}`)).body.chat;
     expect(view.messages.map((m: { role: string }) => m.role)).toEqual(["partner", "learner"]);
     expect(view.awaiting_reply).toBe(true);
+    // The view carries the client_id, so a reloaded client can resend it.
+    expect(view.messages[1].client_id).toBe(client_id);
+    expect(view.messages[0].client_id).toBeNull();
 
     const again = await send(id, { text: "コーヒーをください。", client_id });
     expect(again.status).toBe(200);

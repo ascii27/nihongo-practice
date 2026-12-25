@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import type { ChatAreaRating, ChatStatsResponse, StatsOverviewResponse, StatsBySkillResponse } from "@nihongo/shared";
+import type { ChatStatsResponse, StatsOverviewResponse, StatsBySkillResponse } from "@nihongo/shared";
 import { fetchChatStats, fetchStatsOverview, fetchStatsBySkill } from "../api-hooks";
 import { SKILL_ORDER, SKILL_META } from "../lib/skills";
+import { MISTAKE_KIND_LABEL, RATING_LABEL } from "../lib/chat";
 
 function calLevel(n: number | null): string {
   if (n == null || n === 0) return "";
@@ -11,15 +12,13 @@ function calLevel(n: number | null): string {
   return "l4";
 }
 
-const RATING_LABEL: Record<ChatAreaRating, string> = { strong: "Strong", okay: "Okay", needs_work: "Needs work" };
-
-// Live chat: how often, what keeps going wrong, how grammar areas rated.
+// From your chats (live chat): how often, what keeps going wrong, how grammar areas rated.
 // Hidden until there is something to show.
 function ChatStatsCard({ stats }: { stats: ChatStatsResponse }) {
   if (stats.chats_30d === 0 && stats.grammar_ratings.length === 0 && stats.recurring_mistakes.length === 0) return null;
   return (
     <section className="stats__card" aria-labelledby="stats-chat-title">
-      <h3 className="stats__card-title" id="stats-chat-title">Live chat</h3>
+      <h3 className="stats__card-title" id="stats-chat-title">From your chats</h3>
       <div className="stats__chat-count">
         <span className="stats__chat-num">{stats.chats_30d}</span> {stats.chats_30d === 1 ? "chat" : "chats"} in the last 30 days
       </div>
@@ -29,7 +28,7 @@ function ChatStatsCard({ stats }: { stats: ChatStatsResponse }) {
           {stats.recurring_mistakes.map((m) => (
             <div key={m.kind} className="stats__hard-row">
               <div>
-                <div className="stats__hard-meaning">{m.kind}</div>
+                <div className="stats__hard-meaning">{MISTAKE_KIND_LABEL[m.kind]}</div>
                 <div className="stats__chat-example" lang="ja">{m.original} → {m.correction}</div>
               </div>
               <span className="stats__accuracy-pct">×{m.count}</span>
@@ -39,7 +38,7 @@ function ChatStatsCard({ stats }: { stats: ChatStatsResponse }) {
       )}
       {stats.grammar_ratings.length > 0 && (
         <>
-          <h4 className="stats__chat-sub">Grammar ratings</h4>
+          <h4 className="stats__chat-sub">Grammar, latest ratings</h4>
           {stats.grammar_ratings.map((r) => (
             <div key={r.area} className="stats__hard-row">
               <div>

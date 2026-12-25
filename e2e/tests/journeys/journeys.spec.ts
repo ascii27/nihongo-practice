@@ -140,8 +140,10 @@ test.describe("@readonly views", () => {
     // The add hero, and the lesson row below it, are the bottom of the page.
     const addTabs = page.getByRole("region", { name: "Add cards" }).getByRole("tablist");
     const lesson = page.locator(".today-lesson:not(.today-scene)");
-    for (const s of [addTabs, lesson]) await s.scrollIntoViewIfNeeded();
+    // Centred, clear of the tab bar that floats over the bottom of Today.
+    await addTabs.evaluate((el) => el.scrollIntoView({ block: "center" }));
     await expectFits(page, "Today, add hero", [addTabs]);
+    await lesson.evaluate((el) => el.scrollIntoView({ block: "center" }));
     await expectFits(page, "Today, lesson row", [lesson]);
 
     await page.getByRole("region", { name: "Practice" }).getByLabel("Tag").selectOption({ index: 1 });

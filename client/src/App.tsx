@@ -11,6 +11,7 @@ import { DashboardScreen } from "./screens/DashboardScreen";
 import { LessonsScreen } from "./screens/LessonsScreen";
 import { LessonWalkthroughScreen } from "./screens/LessonWalkthroughScreen";
 import { SceneScreen } from "./screens/SceneScreen";
+import { ChatScreen, type ChatPage } from "./screens/ChatScreen";
 import { PracticeScreen } from "./screens/PracticeScreen";
 import { StatsScreen } from "./screens/StatsScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
@@ -20,12 +21,13 @@ import { BottomTabs, type Tab } from "./components/BottomTabs";
 type AuthState = "checking" | "needs-auth" | "authed";
 // `practice` (the card-playing engine) has no tab of its own; it plays the
 // current focus as the day's session or as a drill, or the whole deck (SRS).
-type Route = Tab | "settings" | "lesson" | "practice" | "scene";
+type Route = Tab | "settings" | "lesson" | "practice" | "scene" | "chat";
 
 export default function App() {
   const [authState, setAuthState] = useState<AuthState>("checking");
   const [route, setRoute] = useState<Route>("today");
   const [lessonId, setLessonId] = useState<string | null>(null);
+  const [chatPage, setChatPage] = useState<ChatPage>({ kind: "setup" });
   // The Ready-for-Review focus lives here so Library's "Review this tag" can
   // set it, and it is remembered per device until cleared.
   const [focus, setFocus] = useState<Focus>(loadFocus);
@@ -73,6 +75,7 @@ export default function App() {
         onStartLesson={(id) => { setLessonId(id); go("lesson"); }}
         onOpenLessons={() => go("lessons")}
         onOpenScene={() => go("scene")}
+        onOpenChat={(p) => { setChatPage(p); go("chat"); }}
         onTagsChanged={refreshTags}
         target={todayTarget}
       />
@@ -85,6 +88,14 @@ export default function App() {
       : <LessonsScreen onOpenLesson={(id) => { setLessonId(id); setRoute("lesson"); }} />;
   } else if (route === "scene") {
     active = <SceneScreen onExit={() => go("today")} />;
+  } else if (route === "chat") {
+    active = (
+      <ChatScreen
+        initial={chatPage}
+        onExit={() => go("today")}
+        onOpenLesson={(id) => { setLessonId(id); go("lesson"); }}
+      />
+    );
   } else if (route === "practice") {
     active = (
       <PracticeScreen
@@ -115,8 +126,8 @@ export default function App() {
   }
 
   // The tab bar is hidden on full-bleed screens (practice) and sub-pages.
-  const fullBleed = route === "practice" || route === "settings" || route === "lesson" || route === "scene";
-  const tab: Tab = route === "settings" || route === "lesson" || route === "practice" || route === "scene" ? "today" : route;
+  const fullBleed = route === "practice" || route === "settings" || route === "lesson" || route === "scene" || route === "chat";
+  const tab: Tab = fullBleed ? "today" : (route as Tab);
 
   return (
     <div className="app dir-ink">
