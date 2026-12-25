@@ -15,6 +15,7 @@ import type {
   StatsBySkillResponse,
   LibraryResponse,
   StatsOverviewResponse,
+  ChatStatsResponse,
   ManualVocabPreviewRequest,
   ManualVocabPreviewResponse,
   ManualVocabSaveRequest,
@@ -87,6 +88,11 @@ export function fetchLibrary(opts: { q?: string; skill?: Skill; tag?: string; of
   if (opts.q) p.set("q", opts.q);
   if (opts.offset) p.set("offset", String(opts.offset));
   return api<LibraryResponse>(`/api/library?${p.toString()}`);
+}
+
+// The Live chat card on Stats (ASC-225).
+export function fetchChatStats(): Promise<ChatStatsResponse> {
+  return api<ChatStatsResponse>("/api/stats/chat");
 }
 
 export function fetchStatsOverview(): Promise<StatsOverviewResponse> {

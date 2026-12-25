@@ -1,21 +1,23 @@
-import type { PoolClient } from "pg";
 import { pool } from "../db/pool.js";
 import {
-  CHAT_LIMITS, CHAT_SCENARIOS, ChatScenarioId, JlptLevel, sanitizeRuby,
-  type ChatCardResult, type ChatHintResponse, type ChatHintSuggestion, type ChatHomeResponse, type ChatMessage,
-  type ChatMistake, type ChatStudyArea, type ChatSummary, type ChatTranslateResponse, type ChatView,
-  type EndChatResponse, type SendChatMessageResponse,
+  CHAT_LIMITS, CHAT_SCENARIOS, JlptLevel, sanitizeRuby, type ChatScenarioId,
+  type AnalyzeChatResponse, type ChatCardResult, type ChatHintResponse, type ChatHintSuggestion, type ChatHomeResponse,
+  type ChatMistake, type ChatTranslateResponse, type ChatView, type EndChatResponse, type SendChatMessageResponse,
 } from "@nihongo/shared";
-import {
-  computeCost, generateChatHint, generateChatTranslation, generatePartnerReply, toRubyHtml,
-  type ChatBrief, type ChatTargets, type ChatTurn, type Usage,
-} from "@nihongo/gen";
+import { toRubyHtml, type Usage } from "@nihongo/gen";
 import { chooseChatTargets } from "./chat-targets.js";
+import {
+  CHAT_COLS, addUsage, briefOf, chatAi, err, loadChat, loadMessages, logFailure, once, toMessage, toSummary, turnsOf,
+  usageOf, withTx, type ChatRow, type Db, type MessageRow, type Result,
+} from "./chat-common.js";
+import { claimAnalysis, launchAnalysis, loadAnalysis, loadStudyAreas } from "./chat-analysis.js";
+
+export { chatAi, type ChatError } from "./chat-common.js";
 
 // Live chat (ASC-224): start a chat, view it, send a message and get the
-// partner's reply, ask for a hint, translate a line, end it. The judge (gen
-// chat-judge.ts) isn't wired in yet: End closes the chat, and the judge's
-// results are added by a later ticket.
+// partner's reply, ask for a hint, translate a line, end it. Ending starts
+// the judge's analysis in the background (chat-analysis.ts), which moves the
+// chat's cards; an empty chat is discarded instead.
 //
 // Ordering rules that make the chat safe to retry:
 // - The learner's message is committed before the partner is asked, so a
@@ -29,151 +31,10 @@ import { chooseChatTargets } from "./chat-targets.js";
 //   arrives after the chat ended is dropped; a duplicate request returns the
 //   reply that was already stored.
 
-// The model calls, behind one object so tests can stand in for them.
-export const chatAi = {
-  reply: generatePartnerReply,
-  hint: generateChatHint,
-  translate: generateChatTranslation,
-};
-
-export type ChatError = { ok: false; status: number; code: string; error: string; [k: string]: unknown };
-type Result<T> = ({ ok: true } & T) | ChatError;
-
-const err = (status: number, code: string, error: string, extra: Record<string, unknown> = {}): ChatError =>
-  ({ ok: false, status, code, error, ...extra });
-
-type ChatRow = {
-  id: string;
-  scenario: string;
-  jlpt_level: string;
-  status: "active" | "ended";
-  targets: ChatTargets;
-  started_at: Date;
-  ended_at: Date | null;
-  learner_message_count: number;
-};
-
-type MessageRow = {
-  id: string;            // bigserial comes back as a string
-  position: number;
-  role: "learner" | "partner";
-  text: string;
-  text_ruby: string | null;
-  english: string | null;
-  client_id: string | null;
-  created_at: Date;
-};
-
-type Db = Pick<PoolClient, "query">;
-
-// In-flight model work, keyed by what it produces. A second request for the
-// same key waits for the first instead of paying for another call.
-const inflight = new Map<string, Promise<unknown>>();
-function once<T>(key: string, fn: () => Promise<T>): Promise<T> {
-  const running = inflight.get(key) as Promise<T> | undefined;
-  if (running) return running;
-  const p = fn().finally(() => inflight.delete(key));
-  inflight.set(key, p);
-  return p;
-}
-
-// Never logs the error's message: a parse error can quote the model's output,
-// which can echo the learner's words.
-function logFailure(what: string, chatId: string, e: unknown): void {
-  const name = e instanceof Error ? e.name : typeof e;
-  const status = (e as { status?: unknown } | null)?.status;
-  console.error(`chat ${what} failed`, { chat_id: chatId, error: name, ...(typeof status === "number" ? { status } : {}) });
-}
-
-const CHAT_COLS = `c.id, c.scenario, c.jlpt_level, c.status, c.targets, c.started_at, c.ended_at,
-  (SELECT count(*)::int FROM chat_messages m WHERE m.chat_id = c.id AND m.role = 'learner') AS learner_message_count`;
-
-function scenarioOf(id: string) {
-  const s = CHAT_SCENARIOS.find((x) => x.id === id);
-  if (!s) throw new Error(`unknown chat scenario ${id}`);
-  return s;
-}
-
-function briefOf(c: ChatRow): ChatBrief {
-  const s = scenarioOf(c.scenario);
-  return {
-    scenario: { title: s.title, description: s.description, partner: s.partner },
-    jlpt_level: c.jlpt_level,
-    targets: c.targets,
-  };
-}
-
-function toSummary(c: ChatRow): ChatSummary {
-  return {
-    id: c.id,
-    scenario: ChatScenarioId.parse(c.scenario),
-    jlpt_level: JlptLevel.parse(c.jlpt_level),
-    status: c.status,
-    learner_message_count: c.learner_message_count,
-    started_at: c.started_at.toISOString(),
-    ended_at: c.ended_at?.toISOString() ?? null,
-  };
-}
-
-function toMessage(m: MessageRow): ChatMessage {
-  return {
-    id: Number(m.id), position: m.position, role: m.role, text: m.text,
-    text_ruby: m.text_ruby, english: m.english, created_at: m.created_at.toISOString(),
-  };
-}
-
-const turnsOf = (ms: MessageRow[]): ChatTurn[] => ms.map((m) => ({ role: m.role, text: m.text }));
-
-async function loadChat(id: string, db: Db = pool, lock = false): Promise<ChatRow | null> {
-  const r = await db.query<ChatRow>(
-    `SELECT ${CHAT_COLS} FROM chats c WHERE c.id = $1${lock ? " FOR UPDATE" : ""}`, [id],
-  );
-  return r.rows[0] ?? null;
-}
-
-async function loadMessages(chatId: string, db: Db = pool): Promise<MessageRow[]> {
-  const r = await db.query<MessageRow>(
-    `SELECT id, position, role, text, text_ruby, english, client_id, created_at
-       FROM chat_messages WHERE chat_id = $1 ORDER BY position`,
-    [chatId],
-  );
-  return r.rows;
-}
-
-async function addUsage(chatId: string, usage: Usage, db: Db = pool): Promise<void> {
-  if (usage.input_tokens === 0 && usage.output_tokens === 0) return;
-  await db.query(
-    `UPDATE chats SET input_tokens = input_tokens + $2, output_tokens = output_tokens + $3,
-                      cost_usd = cost_usd + $4
-      WHERE id = $1`,
-    [chatId, usage.input_tokens, usage.output_tokens, computeCost(usage)],
-  );
-}
-
-function usageOf(e: unknown): Usage {
-  const u = (e as { usage?: Usage } | null)?.usage;
-  return u && typeof u.input_tokens === "number" ? u : { input_tokens: 0, output_tokens: 0 };
-}
-
-async function withTx<T>(fn: (db: PoolClient) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    const out = await fn(client);
-    await client.query("COMMIT");
-    return out;
-  } catch (e) {
-    await client.query("ROLLBACK").catch(() => {});
-    throw e;
-  } finally {
-    client.release();
-  }
-}
-
 async function buildView(c: ChatRow, db: Db = pool): Promise<ChatView> {
   const messages = await loadMessages(c.id, db);
   const cards = await db.query<ChatCardResult>(
-    `SELECT item_id, skill, word, outcome FROM chat_card_results WHERE chat_id = $1 ORDER BY skill DESC, word`,
+    `SELECT item_id, skill, word, outcome, effect FROM chat_card_results WHERE chat_id = $1 ORDER BY skill DESC, word`,
     [c.id],
   );
   const mistakes = await db.query<Omit<ChatMistake, "id" | "message_id"> & { id: string; message_id: string }>(
@@ -187,6 +48,8 @@ async function buildView(c: ChatRow, db: Db = pool): Promise<ChatView> {
     messages: messages.map(toMessage),
     cards: cards.rows,
     mistakes: mistakes.rows.map((m) => ({ ...m, id: Number(m.id), message_id: Number(m.message_id) })),
+    analysis: loadAnalysis(c),
+    study_areas: await loadStudyAreas(c.id, db),
     awaiting_reply: c.status === "active" && last?.role === "learner",
     learner_messages_left: Math.max(0, CHAT_LIMITS.max_learner_messages - c.learner_message_count),
   };
@@ -378,6 +241,11 @@ export async function getHint(chatId: string): Promise<Result<ChatHintResponse>>
       })));
       const cache: HintCache = { messages: messages.length, suggestions };
       await pool.query(`UPDATE chats SET hint_cache = $2 WHERE id = $1`, [chatId, JSON.stringify(cache)]);
+      // Kept so the analysis can tell a line copied from a hint (ASC-225).
+      await pool.query(
+        `INSERT INTO chat_hint_log (chat_id, at_messages, suggestions) VALUES ($1, $2, $3)`,
+        [chatId, messages.length, suggestions.map((x) => x.text)],
+      );
       return { ok: true, suggestions };
     } catch (e) {
       await addUsage(chatId, usageOf(e));
@@ -419,29 +287,64 @@ export async function translateMessage(chatId: string, messageId: number): Promi
   });
 }
 
-// End tapped. Idempotent: an ended chat keeps its first ended_at. A reply
-// still in flight is dropped when it arrives. The judge isn't run yet, so
-// card outcomes stay 'unused' and there are no study areas until it is.
+// End tapped. Idempotent: an ended chat keeps its first ended_at and never
+// starts a second analysis. A reply still in flight is dropped when it
+// arrives. A chat with no learner messages is discarded: deleted, no model
+// call. Otherwise the analysis is claimed in the same transaction that ends
+// the chat, and runs in the background.
 export async function endChat(chatId: string, now: Date = new Date()): Promise<Result<EndChatResponse>> {
   const ended = await withTx(async (db) => {
     const c = await loadChat(chatId, db, true);
     if (!c) return null;
+    if (c.status === "active" && c.learner_message_count === 0) {
+      await db.query(`DELETE FROM chats WHERE id = $1`, [chatId]);
+      return { chat: { ...c, status: "ended" as const, ended_at: now }, discarded: true, attempt: null };
+    }
+    let attempt: string | null = null;
     if (c.status === "active") {
       await db.query(
         `UPDATE chats SET status = 'ended', ended_at = $2, hint_cache = NULL WHERE id = $1`, [chatId, now]);
+      const claim = await claimAnalysis(chatId, now, db);
+      if (claim.ok) attempt = claim.attempt;
     }
-    return loadChat(chatId, db);
+    return { chat: (await loadChat(chatId, db))!, discarded: false, attempt };
   });
   if (!ended) return err(404, "CHAT_NOT_FOUND", "chat not found");
-  const view = await buildView(ended);
-  const areas = await pool.query<ChatStudyArea>(
-    `SELECT skill, title, detail FROM chat_study_areas WHERE chat_id = $1 ORDER BY position`, [chatId]);
+  if (ended.discarded) {
+    return {
+      ok: true, discarded: true, chat: toSummary(ended.chat), cards: [], mistakes: [], study_areas: [],
+      analysis: null, counts_for_streak: false,
+    };
+  }
+  if (ended.attempt) launchAnalysis(chatId, ended.attempt, now);
+  const view = await buildView(ended.chat);
   return {
     ok: true,
+    discarded: false,
     chat: view.chat,
     cards: view.cards,
     mistakes: view.mistakes,
-    study_areas: areas.rows.slice(0, CHAT_LIMITS.max_study_areas),
-    counts_for_streak: ended.learner_message_count >= CHAT_LIMITS.min_learner_messages_for_streak,
+    study_areas: view.study_areas.slice(0, CHAT_LIMITS.max_study_areas),
+    analysis: view.analysis,
+    counts_for_streak: ended.chat.learner_message_count >= CHAT_LIMITS.min_learner_messages_for_streak,
   };
+}
+
+const CLAIM_ERRORS: Record<string, [number, string]> = {
+  CHAT_NOT_FOUND: [404, "chat not found"],
+  CHAT_ACTIVE: [409, "end the chat first"],
+  ANALYSIS_DONE: [409, "this chat has already been analysed"],
+  ANALYSIS_RUNNING: [409, "the analysis is still running"],
+  NOTHING_TO_ANALYZE: [409, "this chat has no learner messages"],
+};
+
+// Retry a failed (or stuck) analysis.
+export async function analyzeChat(chatId: string, now: Date = new Date()): Promise<Result<AnalyzeChatResponse>> {
+  const claim = await claimAnalysis(chatId, now);
+  if (!claim.ok) {
+    const [status, message] = CLAIM_ERRORS[claim.code]!;
+    return err(status, claim.code, message);
+  }
+  launchAnalysis(chatId, claim.attempt, now);
+  return { ok: true, analysis: loadAnalysis((await loadChat(chatId))!, now)! };
 }

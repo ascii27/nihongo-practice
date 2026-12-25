@@ -16,9 +16,14 @@ import { stripFences } from "./parse.js";
 
 export type JudgeTurn = { position: number; role: "learner" | "partner"; text: string };
 
+// A catalog grammar point the judge may tag a correction with (at or below
+// the chat's level). `slug` is the stable key, e.g. 'n5-3'.
+export type JudgeGrammarPoint = { slug: string; title: string; meaning: string };
+
 export type JudgeInput = {
   brief: ChatBrief;
   transcript: JudgeTurn[];
+  grammar_points?: JudgeGrammarPoint[];
 };
 
 export type JudgedCorrection = {
@@ -27,11 +32,12 @@ export type JudgedCorrection = {
   kind: ChatMistakeKind;
   correction: string;
   explanation: string;
+  grammar_point: string | null;   // a slug from input.grammar_points
 };
 
 export type JudgedVerdict = {
   item_id: string;
-  outcome: "used" | "misused";
+  outcome: "used" | "misused" | "unclear";
   position: number;        // the learner message it quotes
   quote: string;
   note: string | null;
@@ -68,14 +74,14 @@ const JUDGE_SYSTEM = `You review a Japanese role-play conversation that one adul
 
 Return:
 - "summary": 2 to 3 encouraging, specific English sentences about how the learner did.
-- "corrections": each real mistake in a learner message. "quote" is the learner's wording copied EXACTLY from their message (a short span, not the whole message); "kind" is one of grammar, particle, conjugation, vocab, politeness, other; "correction" is the corrected Japanese for that span; "explanation" is one short English sentence. Don't correct style that is natural and acceptable. At most ${CHAT_LIMITS.max_mistakes_per_message} per message.
-- "verdicts": one entry for each practice card (by its id) that the learner actually tried to use. "outcome" is "used" when they used it correctly and "misused" when they tried but got it wrong. "quote" is the exact span from the learner's message where they used it. Leave out cards they never tried. Never invent a quote.
+- "corrections": each real mistake in a learner message. "quote" is the learner's wording copied EXACTLY from their message (a short span, not the whole message); "kind" is one of grammar, particle, conjugation, vocab, politeness, other; "correction" is the corrected Japanese for that span; "explanation" is one short English sentence; "grammar_point" is the slug of the grammar catalog entry the mistake is about, when one clearly fits (leave it out otherwise). Don't correct style that is natural and acceptable. At most ${CHAT_LIMITS.max_mistakes_per_message} per message.
+- "verdicts": one entry for each practice card (by its id) that the learner actually tried to use. "outcome" is "used" when they used it correctly, "misused" when they tried but got it wrong, and "unclear" when you can't tell (for example they only repeated the partner's words, or the sentence is too garbled to judge). "quote" is the exact span from the learner's message where they used it. Leave out cards they never tried. Never invent a quote.
 - "areas": ratings for 2 to 5 grammar areas the conversation really exercised (for example particles, verb conjugation, politeness, question forms, counters), each "strong", "okay" or "needs_work", with a short English note.
 - "missing_words": words the learner needed but didn't know (they used English, romaji, a description, or gave up), with the Japanese, its reading in hiragana and the English. Empty when there were none.
 
 Reply ONLY with valid JSON in this exact shape, no prose, no fences:
 { "summary": "<English>",
-  "corrections": [ { "quote": "<exact learner text>", "kind": "particle", "correction": "<Japanese>", "explanation": "<English>" } ],
+  "corrections": [ { "quote": "<exact learner text>", "kind": "particle", "correction": "<Japanese>", "explanation": "<English>", "grammar_point": "<slug, optional>" } ],
   "verdicts": [ { "item_id": "<card id>", "outcome": "used", "quote": "<exact learner text>", "note": "<optional English>" } ],
   "areas": [ { "area": "<English>", "rating": "okay", "note": "<English>" } ],
   "missing_words": [ { "english": "<English>", "japanese": "<Japanese>", "reading": "<hiragana>" } ] }`;
@@ -92,6 +98,10 @@ export function buildJudgePrompt(input: JudgeInput): PromptPair {
     brief.targets.cards.length > 0 ? `Practice cards:` : `Practice cards: none.`,
     ...brief.targets.cards.map(cardLine),
     ``,
+    ...(input.grammar_points && input.grammar_points.length > 0
+      ? [`Grammar catalog (slug: pattern — meaning):`,
+         ...input.grammar_points.map((g) => `${g.slug}: ${g.title} — ${g.meaning.slice(0, 80)}`), ``]
+      : []),
     `Transcript (#position role: text):`,
     ...transcript.map((t) => `#${t.position} ${t.role === "learner" ? "LEARNER" : "partner"}: ${t.text}`),
   ];
@@ -114,6 +124,7 @@ export function parseJudgeOutput(raw: string): ChatJudgeOutput {
 export function validateJudgeOutput(out: ChatJudgeOutput, input: JudgeInput): ChatJudgement {
   const learner = input.transcript.filter((t) => t.role === "learner");
   const cardIds = new Set(input.brief.targets.cards.map((c) => c.item_id));
+  const slugs = new Set((input.grammar_points ?? []).map((g) => g.slug));
   const dropped = { verdicts: 0, corrections: 0 };
 
   const verdicts: JudgedVerdict[] = [];
@@ -133,7 +144,11 @@ export function validateJudgeOutput(out: ChatJudgeOutput, input: JudgeInput): Ch
     const n = position === null ? 0 : perMessage.get(position) ?? 0;
     if (position === null || n >= CHAT_LIMITS.max_mistakes_per_message) { dropped.corrections++; continue; }
     perMessage.set(position, n + 1);
-    corrections.push({ position, quote: c.quote, kind: c.kind, correction: c.correction, explanation: c.explanation });
+    const gp = c.grammar_point?.trim().toLowerCase();
+    corrections.push({
+      position, quote: c.quote, kind: c.kind, correction: c.correction, explanation: c.explanation,
+      grammar_point: gp && slugs.has(gp) ? gp : null,
+    });
   }
 
   return {
@@ -168,7 +183,7 @@ export async function judgeChat(args: JudgeInput & {
   client?: Parameters<typeof callChatModel>[0]["client"];
   signal?: AbortSignal;
 }): Promise<{ judgement: ChatJudgement; usage: Usage; raw: string }> {
-  const input: JudgeInput = { brief: args.brief, transcript: args.transcript };
+  const input: JudgeInput = { brief: args.brief, transcript: args.transcript, grammar_points: args.grammar_points };
   if (process.env.NIHONGO_FAKE_AI === "1") {
     const out = fakeJudgeOutput(input);
     return { judgement: validateJudgeOutput(out, input), usage: { input_tokens: 0, output_tokens: 0 }, raw: JSON.stringify(out) };

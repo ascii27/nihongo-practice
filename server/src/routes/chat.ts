@@ -1,8 +1,9 @@
 import { Router, type Response } from "express";
 import { z } from "zod";
 import { SendChatMessageRequest, StartChatRequest } from "@nihongo/shared";
+import { actOnStudyArea, addMissingWord } from "../services/chat-study.js";
 import {
-  endChat, getActiveChat, getChatHome, getChatView, getHint, sendMessage, startChat, translateMessage,
+  analyzeChat, endChat, getActiveChat, getChatHome, getChatView, getHint, sendMessage, startChat, translateMessage,
   type ChatError,
 } from "../services/chat.js";
 
@@ -11,6 +12,8 @@ export const chatRouter = Router();
 
 const ChatId = z.string().uuid();
 const MessageId = z.coerce.number().int().positive();
+const Index = z.coerce.number().int().min(0).max(100);
+const AreaAction = z.enum(["card", "lesson", "dismiss"]);
 
 function fail(res: Response, e: ChatError): void {
   const { ok: _ok, status, ...body } = e;
@@ -81,4 +84,34 @@ chatRouter.post("/:id/end", async (req, res) => {
   if (!r.ok) return fail(res, r);
   const { ok: _ok, ...body } = r;
   res.json(body);
+});
+
+// Retry a failed or stuck analysis; it runs in the background.
+chatRouter.post("/:id/analyze", async (req, res) => {
+  if (!ChatId.safeParse(req.params.id).success) return notFound(res);
+  const r = await analyzeChat(req.params.id);
+  if (!r.ok) return fail(res, r);
+  res.status(202).json({ analysis: r.analysis });
+});
+
+// A study area becomes a grammar card or a lesson, or is dismissed.
+chatRouter.post("/:id/study-areas/:position/:action", async (req, res) => {
+  const pos = Index.safeParse(req.params.position);
+  const action = AreaAction.safeParse(req.params.action);
+  if (!ChatId.safeParse(req.params.id).success || !pos.success || !action.success) {
+    res.status(404).json({ error: "suggestion not found", code: "STUDY_AREA_NOT_FOUND" });
+    return;
+  }
+  const r = await actOnStudyArea(req.params.id, pos.data, action.data);
+  if (!r.ok) return fail(res, r);
+  res.json({ study_area: r.study_area });
+});
+
+// A word the learner was missing becomes a vocab card.
+chatRouter.post("/:id/words/:index", async (req, res) => {
+  const index = Index.safeParse(req.params.index);
+  if (!ChatId.safeParse(req.params.id).success || !index.success) return notFound(res);
+  const r = await addMissingWord(req.params.id, index.data);
+  if (!r.ok) return fail(res, r);
+  res.status(201).json({ item_id: r.item_id });
 });

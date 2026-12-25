@@ -59,6 +59,15 @@ One per **scheduled** grade, from `reviews` joined to `items`. An idempotent
 re-submit of the same grade adds no row. Drills (`free_practice = true`) are
 left out: they make no SRS progress. Natural key: `item_id` + `reviewed_at`.
 
+**A live chat can change a card without a `review_logged` event.** When a
+chat is analysed (ASC-225, `services/chat-analysis.ts`), a word used correctly
+while due goes up one box, and a misused word becomes due now in the same box.
+Those moves log review rows with `chat_id` set and `free_practice = true`, and
+the feed leaves them out — so a card's next `review_logged` can show a
+`box_before` that differs from the last `box_after` hermes saw. A chat never
+changes `total_reviews`, `total_missed` or `suspended`, and never writes a
+`milestone`.
+
 | Field | Meaning |
 |---|---|
 | `item_id` | the card (UUID) |
@@ -100,4 +109,4 @@ key: `streak_days` + `session_date`.
 so `seq` orders both kinds together. Rows are served only once their
 `recorded_at` is more than 60 s old: a lower seq can commit after a higher one,
 and the delay keeps the cursor from stepping past it. `seq` has gaps (drills,
-rolled-back transactions); consumers must not expect it to be dense.
+chat review rows, rolled-back transactions); consumers must not expect it to be dense.

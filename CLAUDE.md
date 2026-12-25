@@ -131,6 +131,17 @@ The judge reads the whole transcript once at the end; every verdict must quote a
 message (width/spacing-insensitive) or it is dropped. Model calls go through the `chatAi`
 object so tests can stub them.
 
+**Chat analysis** (`services/chat-analysis.ts`, `chat-study.ts`): End starts the judge in
+the background (an empty chat is discarded instead); `POST /api/chat/:id/analyze` retries a
+failed run, or one stuck for 5 minutes. Each run claims a fresh `chats.analysis_attempt`,
+and everything it writes — card moves, the review rows they log, mistakes, study areas,
+the saved analysis — commits in one transaction under the chat's row lock, only if that
+attempt still owns the run. Used-while-due promotes a card, misused makes it due (same
+box), copied-from-a-hint or unclear does nothing; a chat never touches `total_reviews` /
+`total_missed`, and its review rows (`chat_id`, `free_practice = true`) stay out of the
+daily target, stats and the Eva feed. Study areas are catalog grammar points from 2+
+mistakes in 30 days with no grammar card yet; cards made from a chat are tagged "From chat".
+
 **Eva feed.** The app pushes nothing out. Hermes (the Eva agent) polls
 `GET /api/eva/changes` every 15 minutes; `services/eva-feed.ts` builds it from scheduled
 `reviews` rows (`review_logged`) and `eva_events` rows (`milestone`, written inside the

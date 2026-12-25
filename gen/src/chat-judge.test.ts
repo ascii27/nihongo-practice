@@ -60,6 +60,22 @@ describe("quote matching", () => {
 });
 
 describe("validateJudgeOutput", () => {
+  it("keeps a grammar point slug only when it is in the catalog given", () => {
+    const base = out().corrections[0]!;
+    const input = { ...INPUT, grammar_points: [{ slug: "n5-20", title: "を", meaning: "object marker" }] };
+    const j = validateJudgeOutput(out({
+      corrections: [{ ...base, grammar_point: "N5-20" }, { ...base, grammar_point: "n1-999" }],
+    }), input);
+    expect(j.corrections.map((c) => c.grammar_point)).toEqual(["n5-20", null]);
+    expect(buildJudgePrompt(input).user).toContain("n5-20: を — object marker");
+  });
+
+  it("passes an unclear verdict through", () => {
+    const v = out().verdicts[0]!;
+    const j = validateJudgeOutput(out({ verdicts: [{ ...v, outcome: "unclear" }] }), INPUT);
+    expect(j.verdicts[0]!.outcome).toBe("unclear");
+  });
+
   it("keeps quoted verdicts and corrections with their message", () => {
     const j = validateJudgeOutput(out(), INPUT);
     expect(j.verdicts).toEqual([
@@ -67,7 +83,7 @@ describe("validateJudgeOutput", () => {
       { item_id: CARD2, outcome: "used", position: 3, quote: "食べたいです", note: null },
     ]);
     expect(j.corrections).toEqual([
-      { position: 1, quote: "コーヒーが のみます", kind: "particle", correction: "コーヒーを飲みます", explanation: "を marks the object." },
+      { position: 1, quote: "コーヒーが のみます", kind: "particle", correction: "コーヒーを飲みます", explanation: "を marks the object.", grammar_point: null },
     ]);
     expect(j.summary).toBe("Good job.");
     expect(j.areas).toHaveLength(1);

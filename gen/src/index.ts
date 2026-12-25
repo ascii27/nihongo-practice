@@ -38,5 +38,5 @@ export {
 export {
   buildJudgePrompt, parseJudgeOutput, validateJudgeOutput, fakeJudgeOutput, judgeChat,
   normalizeQuote, findQuote,
-  type JudgeInput, type JudgeTurn, type ChatJudgement, type JudgedVerdict, type JudgedCorrection,
+  type JudgeInput, type JudgeTurn, type JudgeGrammarPoint, type ChatJudgement, type JudgedVerdict, type JudgedCorrection,
 } from "./chat-judge.js";

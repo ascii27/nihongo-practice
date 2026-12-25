@@ -553,6 +553,16 @@
 .stats__hard-meaning { font-family: var(--font-ui); font-size: 12px; color: var(--fg-secondary); margin-top: 2px; }
 .stats__hard-pct { font-family: var(--font-mono); font-size: 13px; color: var(--error); font-variant-numeric: tabular-nums; }
 
+.stats__chat-count { font-family: var(--font-ui); font-size: 13px; color: var(--fg-secondary); }
+.stats__chat-num { font-family: var(--font-display); font-size: 22px; color: var(--fg); font-variant-numeric: tabular-nums; }
+.stats__chat-sub { font-family: var(--font-ui); font-size: 12px; font-weight: 600; color: var(--fg-secondary); text-transform: uppercase; letter-spacing: 0.04em; margin: 16px 0 4px; }
+.stats__chat-example { font-family: var(--font-jp); font-size: 15px; color: var(--fg); margin-top: 2px; }
+.stats__chat-area { font-family: var(--font-ui); font-size: 14px; color: var(--fg); }
+.stats__chat-rating { font-family: var(--font-ui); font-size: 12px; white-space: nowrap; }
+.stats__chat-rating--strong { color: var(--success); }
+.stats__chat-rating--okay { color: var(--fg-secondary); }
+.stats__chat-rating--needs_work { color: var(--error); }
+
 /* ═════════════════════════════════════════════
    SETTINGS
    ═════════════════════════════════════════════ */
