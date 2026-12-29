@@ -14,7 +14,7 @@ import {
   generatePartnerReply, generateChatHint, generateChatTranslation,
   type ChatBrief, type ChatTurn,
 } from "../chat.js";
-import { judgeChat, type JudgeTurn } from "../chat-judge.js";
+import { judgeChat, parseJudgeOutput, type JudgeTurn } from "../chat-judge.js";
 import { computeCost, MODEL, type Usage } from "../pricing.js";
 import { CHAT_SAMPLES, SAMPLE_GRAMMAR_POINTS, scoreJudgement } from "./chat-samples.js";
 
@@ -28,7 +28,7 @@ async function runJudge(): Promise<{ failed: number; usage: Usage }> {
   let failed = 0;
   let total = ZERO;
   for (const s of CHAT_SAMPLES) {
-    const { judgement, usage } = await judgeChat(s.input);
+    const { judgement, usage, raw } = await judgeChat(s.input);
     total = add(total, usage);
     const problems = scoreJudgement(s, judgement);
     if (problems.length > 0) failed++;
@@ -38,7 +38,9 @@ async function runJudge(): Promise<{ failed: number; usage: Usage }> {
     for (const c of judgement.corrections) console.log(`   fix ${c.kind}: 「${c.quote}」 → 「${c.correction}」 ${c.explanation}`);
     for (const w of judgement.missing_words) console.log(`   missing ${w.japanese}（${w.reading}）= ${w.english}`);
     if (judgement.dropped.verdicts + judgement.dropped.corrections > 0) {
-      console.log(`   dropped (quote not found): ${judgement.dropped.verdicts} verdicts, ${judgement.dropped.corrections} corrections`);
+      console.log(`   dropped (unknown card, repeat, or quote not found): ${judgement.dropped.verdicts} verdicts, ${judgement.dropped.corrections} corrections`);
+      const out = parseJudgeOutput(raw);
+      for (const v of out.verdicts) if (!judgement.verdicts.some((k) => k.item_id === v.item_id && k.quote === v.quote)) console.log(`     - verdict ${v.outcome} 「${v.quote}」`);
     }
   }
   console.log(`\nJudge: ${CHAT_SAMPLES.length - failed}/${CHAT_SAMPLES.length} passed; ${tokens(total)}, ${usd(total)}, ${usd({ input_tokens: total.input_tokens / CHAT_SAMPLES.length, output_tokens: total.output_tokens / CHAT_SAMPLES.length })} per judgement`);

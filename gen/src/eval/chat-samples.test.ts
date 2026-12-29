@@ -74,6 +74,13 @@ describe("scoreJudgement", () => {
     expect(scoreJudgement(s, kind)).toEqual(["「電車を乗ります」 corrected as vocab, expected particle"]);
   });
 
+  it("a correction elsewhere in the same message doesn't count for the span", () => {
+    const w = CHAT_SAMPLES.find((x) => x.id === "wrong-word")!;
+    const j = ideal(w);
+    j.corrections = [{ ...j.corrections[0]!, quote: "あなたのペン", correction: "ペン" }];
+    expect(scoreJudgement(w, j)).toEqual(["no correction for 「貸してもいいですか」"]);
+  });
+
   it("flags a wrong or missing verdict", () => {
     const j = ideal(s);
     j.verdicts = j.verdicts.filter((v) => v.item_id !== eki!.item_id).map((v) => ({ ...v, outcome: "used" as const }));

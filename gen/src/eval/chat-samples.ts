@@ -19,8 +19,9 @@ export type ExpectedOutcome = "used" | "misused" | "unclear" | "absent";
 export type SampleExpect = {
   // Per card id: the outcomes that count as right ("absent" = no verdict).
   verdicts: Record<string, ExpectedOutcome[]>;
-  // Learner messages (identified by a substring) that must get a correction,
-  // optionally of one of these kinds.
+  // Spans of learner messages that must get a correction (one whose quote
+  // overlaps the span), optionally of one of these kinds. Other corrections
+  // in the same message are allowed.
   mustCorrect?: Array<{ message: string; kinds?: ChatMistakeKind[] }>;
   // Learner messages where a correction is acceptable but not required.
   mayCorrect?: string[];
@@ -295,7 +296,9 @@ export function scoreJudgement(sample: ChatSample, j: ChatJudgement): string[] {
   const must = sample.expect.mustCorrect ?? [];
   const may = sample.expect.mayCorrect ?? [];
   for (const m of must) {
-    const hits = j.corrections.filter((c) => has(messageAt(c.position), m.message));
+    // A correction of that span: its quote overlaps the expected one.
+    const hits = j.corrections.filter((c) => has(messageAt(c.position), m.message)
+      && (has(m.message, c.quote) || has(c.quote, m.message)));
     if (hits.length === 0) problems.push(`no correction for 「${m.message}」`);
     else if (m.kinds && !hits.some((c) => m.kinds!.includes(c.kind))) {
       problems.push(`「${m.message}」 corrected as ${hits.map((c) => c.kind).join("/")}, expected ${m.kinds.join(" or ")}`);
