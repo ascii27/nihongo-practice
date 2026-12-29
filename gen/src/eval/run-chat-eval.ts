@@ -41,6 +41,7 @@ async function runJudge(): Promise<{ failed: number; usage: Usage }> {
       console.log(`   dropped (unknown card, repeat, or quote not found): ${judgement.dropped.verdicts} verdicts, ${judgement.dropped.corrections} corrections`);
       const out = parseJudgeOutput(raw);
       for (const v of out.verdicts) if (!judgement.verdicts.some((k) => k.item_id === v.item_id && k.quote === v.quote)) console.log(`     - verdict ${v.outcome} 「${v.quote}」`);
+      for (const c of out.corrections) if (!judgement.corrections.some((k) => k.quote === c.quote)) console.log(`     - fix ${c.kind} 「${c.quote}」 → 「${c.correction}」`);
     }
   }
   console.log(`\nJudge: ${CHAT_SAMPLES.length - failed}/${CHAT_SAMPLES.length} passed; ${tokens(total)}, ${usd(total)}, ${usd({ input_tokens: total.input_tokens / CHAT_SAMPLES.length, output_tokens: total.output_tokens / CHAT_SAMPLES.length })} per judgement`);

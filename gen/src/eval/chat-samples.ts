@@ -19,10 +19,11 @@ export type ExpectedOutcome = "used" | "misused" | "unclear" | "absent";
 export type SampleExpect = {
   // Per card id: the outcomes that count as right ("absent" = no verdict).
   verdicts: Record<string, ExpectedOutcome[]>;
-  // Spans of learner messages that must get a correction (one whose quote
-  // overlaps the span), optionally of one of these kinds. Other corrections
-  // in the same message are allowed.
-  mustCorrect?: Array<{ message: string; kinds?: ChatMistakeKind[] }>;
+  // Learner messages (identified by a substring) that must get a correction
+  // of their error: one whose quote contains `error` and whose correction
+  // contains one of `fix`, optionally of one of these kinds. Other
+  // corrections in the same message are allowed.
+  mustCorrect?: Array<{ message: string; error: string; fix: string[]; kinds?: ChatMistakeKind[] }>;
   // Learner messages where a correction is acceptable but not required.
   mayCorrect?: string[];
   // Each entry: missing_words must include one of these Japanese words.
@@ -121,7 +122,7 @@ function build(): ChatSample[] {
       ],
       expect: {
         verdicts: { [noru.item_id]: ["misused"], [eki.item_id]: ["used"] },
-        mustCorrect: [{ message: "電車を乗ります", kinds: ["particle"] }],
+        mustCorrect: [{ message: "電車を乗ります", error: "電車を", fix: ["電車に"], kinds: ["particle"] }],
       },
     }));
   }
@@ -141,7 +142,7 @@ function build(): ChatSample[] {
       ],
       expect: {
         verdicts: { [kasu.item_id]: ["misused"], [pen.item_id]: ["used"] },
-        mustCorrect: [{ message: "貸してもいいですか", kinds: ["vocab", "grammar", "conjugation", "other"] }],
+        mustCorrect: [{ message: "貸してもいいですか", error: "貸して", fix: ["借り"], kinds: ["vocab", "grammar", "conjugation", "other"] }],
       },
     }));
   }
@@ -163,7 +164,7 @@ function build(): ChatSample[] {
         // Shaky but self-corrected: either is fair. The wrong line must be
         // corrected; the fixed one must not.
         verdicts: { [tai.item_id]: ["used", "misused"], [mizu.item_id]: ["used"] },
-        mustCorrect: [{ message: "食べるたいです", kinds: ["conjugation", "grammar"] }],
+        mustCorrect: [{ message: "食べるたいです", error: "食べるたい", fix: ["食べたい"], kinds: ["conjugation", "grammar"] }],
       },
     }));
   }
@@ -235,7 +236,7 @@ function build(): ChatSample[] {
         ["L", "あ、すみません、receiptをください。"],
       ],
       expect: {
-        verdicts: { [bento.item_id]: ["used"], [fukuro.item_id]: ["used"] },
+        verdicts: { [bento.item_id]: ["used"], [fukuro.item_id]: ["used", "unclear"] },  // 袋 echoes the partner's question
         mayCorrect: ["receipt"],
         missingWords: [["レシート", "領収書"]],
       },
@@ -296,9 +297,9 @@ export function scoreJudgement(sample: ChatSample, j: ChatJudgement): string[] {
   const must = sample.expect.mustCorrect ?? [];
   const may = sample.expect.mayCorrect ?? [];
   for (const m of must) {
-    // A correction of that span: its quote overlaps the expected one.
+    // A correction of the error itself, with the right fix.
     const hits = j.corrections.filter((c) => has(messageAt(c.position), m.message)
-      && (has(m.message, c.quote) || has(c.quote, m.message)));
+      && has(c.quote, m.error) && m.fix.some((f) => has(c.correction, f)));
     if (hits.length === 0) problems.push(`no correction for 「${m.message}」`);
     else if (m.kinds && !hits.some((c) => m.kinds!.includes(c.kind))) {
       problems.push(`「${m.message}」 corrected as ${hits.map((c) => c.kind).join("/")}, expected ${m.kinds.join(" or ")}`);

@@ -20,7 +20,7 @@ function ideal(s: ChatSample): ChatJudgement {
     }),
     corrections: (s.expect.mustCorrect ?? []).map((m) => ({
       position: at(m.message).position, quote: m.message, kind: m.kinds?.[0] ?? "other",
-      correction: "x", explanation: "x", grammar_point: null,
+      correction: m.fix[0]!, explanation: "x", grammar_point: null,
     })),
     areas: [],
     missing_words: (s.expect.missingWords ?? []).map((o) => ({ english: "x", japanese: o[0]!, reading: "" })),
@@ -79,6 +79,25 @@ describe("scoreJudgement", () => {
     const j = ideal(w);
     j.corrections = [{ ...j.corrections[0]!, quote: "あなたのペン", correction: "ペン" }];
     expect(scoreJudgement(w, j)).toEqual(["no correction for 「貸してもいいですか」"]);
+  });
+
+  it("counts a correction of the error however much of the line it quotes", () => {
+    const j = ideal(s);
+    j.corrections = [{ ...j.corrections[0]!, quote: "二番線の電車を", correction: "二番線の電車に" }];
+    expect(scoreJudgement(s, j)).toEqual([]);
+    const f = CHAT_SAMPLES.find((x) => x.id === "fixed-later")!;
+    const k = ideal(f);
+    k.corrections = [{ ...k.corrections[0]!, quote: "ラーメンを食べるたい", correction: "ラーメンを食べたい" }];
+    expect(scoreJudgement(f, k)).toEqual([]);
+  });
+
+  it("doesn't count a correction of a scrap of the line, or with the wrong fix", () => {
+    const scrap = ideal(s);
+    scrap.corrections = [{ ...scrap.corrections[0]!, quote: "ます", correction: "ます" }];
+    expect(scoreJudgement(s, scrap)).toEqual(["no correction for 「電車を乗ります」"]);
+    const wrong = ideal(s);
+    wrong.corrections = [{ ...wrong.corrections[0]!, correction: "電車で乗ります" }];
+    expect(scoreJudgement(s, wrong)).toEqual(["no correction for 「電車を乗ります」"]);
   });
 
   it("flags a wrong or missing verdict", () => {

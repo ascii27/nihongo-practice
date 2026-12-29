@@ -184,7 +184,7 @@ this is how to work on it.
   corrected must get no correction, so correct Japanese is never called a mistake.
   `npm run eval:chat` runs them and two scripted chats (N5, N3) through the partner, a hint,
   a translation and the judge, printing every partner line and what each call costs. It
-  **spends API credit** (about $1 a run; needs `ANTHROPIC_API_KEY`): ask the owner before
+  **spends API credit** (about $0.30 a run; needs `ANTHROPIC_API_KEY`): ask the owner before
   running it. `NIHONGO_FAKE_AI=1 npm run eval:chat` is a free dry run of the plumbing.
   After changing a chat prompt, rerun it and read the partner lines for language above the
   level. Results of the last tuning run are in `docs/chat-eval.md`.

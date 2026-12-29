@@ -3,7 +3,7 @@
 `npm run eval:chat` (see CLAUDE.md → Live chat) runs the ten sample chats in
 `gen/src/eval/chat-samples.ts` through the judge, and two scripted 10-message chats
 (N5 café, N3 classmate) through the partner, one hint, one translation and the judge.
-Model `claude-sonnet-5` at $2 / $10 per million input / output tokens. Run on
+A full run costs about $0.30. Model `claude-sonnet-5` at $2 / $10 per million input / output tokens. Run on
 2026-12-29, four runs while tuning, about $0.80 in all.
 
 ## Judge: the ten samples
@@ -23,8 +23,12 @@ Model `claude-sonnet-5` at $2 / $10 per million input / output tokens. Run on
 
 No correct usage in the samples is judged a mistake after tuning. On the second run the judge
 also called the misused 貸す "used". The verdict rule now says "used" means the right
-meaning as well as the right form. The scorer also requires the correction to be on the
-expected span, not just somewhere in the same message.
+meaning as well as the right form. The scorer also requires each expected correction to quote the
+error and contain the right fix (e.g. 電車を → 電車に), not just to fall in the same message.
+After the branch review, 袋はいりません (an echo of the partner's question) may also be
+judged unclear, and the partner's wording became "simple polite です/ます forms" (not
+re-run against the model; the earlier "plain です/ます" clashed with the judge's "plain
+forms" meaning casual).
 
 What changed in `JUDGE_SYSTEM`: correct only what a native speaker would notice as wrong;
 never correct grammatical, natural Japanese because another phrasing is more common or
@@ -39,7 +43,7 @@ Still judged, and fair: in the scripted N3 chat the judge suggested 田中さん
 - **N5, before:** service keigo (お好きですか, いかがですか, お席でお待ちください,
   お待ちしています), two questions in one line, and it used the practice grammar in the
   wrong role (席に座って待っていてもいいですか from the barista).
-- **N5, after:** plain です/ます (わかりました, どうですか, 待ってください,
+- **N5, after:** simple polite です/ます (わかりました, どうですか, 待ってください,
   また来てください), one question per line, and it leaves the learner's requests to the
   learner. One closing お待ちしています was left in the last run.
 - **N3:** no language above N3 in any run. Before tuning it pushed ようにする and ばかり
@@ -47,7 +51,7 @@ Still judged, and fair: in the scripted N3 chat the judge suggested 田中さん
   only where the character would.
 
 What changed in `PARTNER_SYSTEM`: respond to the learner first; one question at most;
-no keigo set phrases at N5/N4 (`levelLines`, with the plain form for each); use a practice
+no keigo set phrases at N5/N4 (`levelLines`, with the simple polite form for each); use a practice
 item at most once in a line and once or twice per chat, never forced; never take the
 learner's part.
 
