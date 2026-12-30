@@ -56,6 +56,12 @@ describe("partner prompt", () => {
     expect(p.system).toMatch(/never mention that they are practising/);
   });
 
+  it("names plain words in place of service keigo at N5 and N4 only", () => {
+    expect(buildPartnerPrompt(BRIEF, turns(1)).user).toContain("待ってください not (少々)お待ちください");
+    expect(buildPartnerPrompt({ ...BRIEF, jlpt_level: "N5" }, []).user).toContain("At N5,");
+    expect(buildPartnerPrompt({ ...BRIEF, jlpt_level: "N3" }, []).user).not.toContain("お待ちください");
+  });
+
   it("works with no targets", () => {
     const p = buildPartnerPrompt(EMPTY, []);
     expect(p.user).toContain("No particular words to practise");

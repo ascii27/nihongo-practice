@@ -21,6 +21,7 @@
     "e2e": "npm --workspace e2e test",
     "e2e:journeys": "npm --workspace e2e test -- --project=iphone-17",
     "e2e:prod": "E2E_READ_ONLY=1 npm --workspace e2e test -- --project=iphone-17 --grep @readonly",
+    "eval:chat": "npm --workspace gen run eval:chat --",
     "db:up": "docker compose up -d postgres",
     "db:down": "docker compose down",
     "db:migrate": "npm --workspace server run db:migrate",
